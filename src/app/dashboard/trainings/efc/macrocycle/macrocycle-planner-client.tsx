@@ -46,6 +46,8 @@ interface FormState {
   justification: string;
 }
 
+const MIN_WEEKS_MICROCYCLE = 4;
+
 type FullDistribution = MacrocycleDistribution & {
   subdistributions: {
     e: EstructuraSubdistribution;
@@ -356,7 +358,7 @@ export function MacrocyclePlannerClient({
     percentSum === 100 &&
     justificationValid &&
     distribution !== null &&
-    distribution.totalWeeks >= 10 &&
+    distribution.totalWeeks >= MIN_WEEKS_MICROCYCLE &&
     !isPending;
 
   // ── Recalculation (debounced 500 ms) ──────────────────────────────────────
@@ -888,7 +890,7 @@ export function MacrocyclePlannerClient({
       </section>
 
       {/* ── Real-time results ─────────────────────────────────────────── */}
-      {distribution && distribution.totalWeeks >= 10 && (
+      {distribution && distribution.totalWeeks >= 4 && (
         <div className="space-y-5">
           {/* Summary cards */}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -1109,7 +1111,7 @@ export function MacrocyclePlannerClient({
       {/* Minimum weeks warning */}
       {distribution &&
         distribution.totalWeeks > 0 &&
-        distribution.totalWeeks < 10 && (
+        distribution.totalWeeks < MIN_WEEKS_MICROCYCLE && (
           <div
             role="alert"
             className="flex gap-3 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-400"
@@ -1119,7 +1121,7 @@ export function MacrocyclePlannerClient({
               aria-hidden="true"
             />
             <p>
-              El macrociclo debe tener al menos 10 semanas. Actualmente tiene{" "}
+              El macrociclo debe tener al menos 4 semanas. Actualmente tiene{" "}
               <strong>{distribution.totalWeeks}</strong> semanas.
             </p>
           </div>

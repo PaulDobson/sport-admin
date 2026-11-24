@@ -223,7 +223,7 @@ Implement the EFC Training Module as a new DDD bounded context `efc-training` wi
     - Implement `useDebounced` custom hook with 300 ms delay; on debounced value change call: `computeMacrocycleVolume`, `computeEfcDistribution`, `computeMicrocycleTypeDistribution`, `computeStageSubdistributionE/F/C` — all domain functions, no network
     - Display: total weeks, total hours, E/F/C hours breakdown, microcycle type weeks; all values in HH:MM format; each percentage accompanied by "orientativo" warning badge
     - Guard: disable save button while E+F+C ≠ 100; require justification field (min 20 chars) when percentages differ from 50/30/20
-    - Validation: show error and block save if competition ≤ start or totalWeeks < 10
+    - Validation: show error and block save if competition ≤ start or totalWeeks < 10(parametrizable)
     - Show "Deportista ya tiene macrociclo activo" warning before submit
     - _Requirements: 5.1, 5.2, 5.3, 5.4, 5.5, 5.6, 5.7, 5.9, 5.10, 5.11_
 

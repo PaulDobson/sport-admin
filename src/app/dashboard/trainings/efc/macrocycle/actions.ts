@@ -148,7 +148,7 @@ export async function updateMacrocycleAction(
       };
     }
 
-    // Verify domain constraint: at least 10 weeks
+    // Verify domain constraint: at least 4 weeks
     computeFullMacrocycleDistribution(parsed.data);
 
     const deps = await createEfcTrainingDeps();

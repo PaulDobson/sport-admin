@@ -8,7 +8,7 @@
  * Formula references map to the spec's Mathematical Formulas Reference section.
  */
 
-import type { MacrocycleDistribution } from './computed-metrics';
+import type { MacrocycleDistribution } from "./computed-metrics";
 
 // ─── Helper ───────────────────────────────────────────────────────────────────
 
@@ -87,6 +87,7 @@ export interface EstructuraSubdistribution {
   tacticoAutomatizacion: number;
 }
 
+const MIN_WEEKS_MICROCYCLE = 4;
 // ─── F-05 output type ─────────────────────────────────────────────────────────
 
 /**
@@ -218,7 +219,7 @@ export interface CognicionSubdistribution {
  * ```
  *
  * @throws {Error} When competitionDate ≤ startDate.
- * @throws {Error} When totalWeeks < 10.
+ * @throws {Error} When totalWeeks < 4.
  * @throws {Error} When any numeric parameter is out of its valid range.
  */
 export function computeMacrocycleVolume(input: {
@@ -238,7 +239,13 @@ export function computeMacrocycleVolume(input: {
   totalMinutes: number;
   totalHours: number;
 } {
-  const { startDate, competitionDate, hoursPerSession, trainingDaysPerWeek, sessionsPerDay } = input;
+  const {
+    startDate,
+    competitionDate,
+    hoursPerSession,
+    trainingDaysPerWeek,
+    sessionsPerDay,
+  } = input;
 
   // Validate numeric params
   if (hoursPerSession < 0.5 || hoursPerSession > 8.0) {
@@ -246,12 +253,20 @@ export function computeMacrocycleVolume(input: {
       `hoursPerSession must be between 0.5 and 8.0, received: ${hoursPerSession}`,
     );
   }
-  if (!Number.isInteger(trainingDaysPerWeek) || trainingDaysPerWeek < 1 || trainingDaysPerWeek > 7) {
+  if (
+    !Number.isInteger(trainingDaysPerWeek) ||
+    trainingDaysPerWeek < 1 ||
+    trainingDaysPerWeek > 7
+  ) {
     throw new Error(
       `trainingDaysPerWeek must be an integer between 1 and 7, received: ${trainingDaysPerWeek}`,
     );
   }
-  if (!Number.isInteger(sessionsPerDay) || sessionsPerDay < 1 || sessionsPerDay > 5) {
+  if (
+    !Number.isInteger(sessionsPerDay) ||
+    sessionsPerDay < 1 ||
+    sessionsPerDay > 5
+  ) {
     throw new Error(
       `sessionsPerDay must be an integer between 1 and 5, received: ${sessionsPerDay}`,
     );
@@ -276,9 +291,9 @@ export function computeMacrocycleVolume(input: {
   const totalDays = Math.floor((end.getTime() - start.getTime()) / 86_400_000);
   const totalWeeks = Math.floor(totalDays / 7);
 
-  if (totalWeeks < 10) {
+  if (totalWeeks < MIN_WEEKS_MICROCYCLE) {
     throw new Error(
-      `Macrocycle must span at least 10 weeks; calculated totalWeeks=${totalWeeks} (${totalDays} days).`,
+      `Macrocycle must span at least 4 weeks; calculated totalWeeks=${totalWeeks} (${totalDays} days).`,
     );
   }
 
@@ -331,10 +346,13 @@ export function computeEfcDistribution(input: {
   funcionSemanas: number;
   cognicionSemanas: number;
 } {
-  const { totalMinutes, totalWeeks, ePercentage, fPercentage, cPercentage } = input;
+  const { totalMinutes, totalWeeks, ePercentage, fPercentage, cPercentage } =
+    input;
 
   if (totalMinutes < 0) {
-    throw new Error(`totalMinutes must be non-negative, received: ${totalMinutes}`);
+    throw new Error(
+      `totalMinutes must be non-negative, received: ${totalMinutes}`,
+    );
   }
   if (totalWeeks < 0) {
     throw new Error(`totalWeeks must be non-negative, received: ${totalWeeks}`);
@@ -358,11 +376,11 @@ export function computeEfcDistribution(input: {
 
   return {
     estructuraMinutes: round1(totalMinutes * eRatio),
-    funcionMinutes:    round1(totalMinutes * fRatio),
-    cognicionMinutes:  round1(totalMinutes * cRatio),
+    funcionMinutes: round1(totalMinutes * fRatio),
+    cognicionMinutes: round1(totalMinutes * cRatio),
     estructuraSemanas: round1(totalWeeks * eRatio),
-    funcionSemanas:    round1(totalWeeks * fRatio),
-    cognicionSemanas:  round1(totalWeeks * cRatio),
+    funcionSemanas: round1(totalWeeks * fRatio),
+    cognicionSemanas: round1(totalWeeks * cRatio),
   };
 }
 
@@ -395,12 +413,12 @@ export function computeMicrocycleTypeDistribution(totalWeeks: number): {
   }
 
   return {
-    ajuste:       round1(totalWeeks * 0.10),
-    carga:        round1(totalWeeks * 0.40),
-    impacto:      round1(totalWeeks * 0.20),
-    activacion:   round1(totalWeeks * 0.08),
-    competencia:  round1(totalWeeks * 0.12),
-    recuperacion: round1(totalWeeks * 0.10),
+    ajuste: round1(totalWeeks * 0.1),
+    carga: round1(totalWeeks * 0.4),
+    impacto: round1(totalWeeks * 0.2),
+    activacion: round1(totalWeeks * 0.08),
+    competencia: round1(totalWeeks * 0.12),
+    recuperacion: round1(totalWeeks * 0.1),
   };
 }
 
@@ -429,41 +447,41 @@ export function computeEstructuraSubdistribution(
   }
 
   // ── Top-level blocks ────────────────────────────────────────────────────────
-  const adaptAnatomica = round1(estructuraMinutes * 0.10);
-  const condicional    = round1(estructuraMinutes * 0.20);
-  const coordinativo   = round1(estructuraMinutes * 0.20);
-  const tecnico        = round1(estructuraMinutes * 0.30);
-  const tacticoSimple  = round1(estructuraMinutes * 0.20);
+  const adaptAnatomica = round1(estructuraMinutes * 0.1);
+  const condicional = round1(estructuraMinutes * 0.2);
+  const coordinativo = round1(estructuraMinutes * 0.2);
+  const tecnico = round1(estructuraMinutes * 0.3);
+  const tacticoSimple = round1(estructuraMinutes * 0.2);
 
   // ── Adaptación Anatómica sub-blocks ─────────────────────────────────────────
-  const adaptAnatomicaEstable    = round1(adaptAnatomica * 0.50);
-  const adaptAnatomicaInestable  = round1(adaptAnatomica * 0.50);
+  const adaptAnatomicaEstable = round1(adaptAnatomica * 0.5);
+  const adaptAnatomicaInestable = round1(adaptAnatomica * 0.5);
 
   // ── Condicionales sub-blocks ─────────────────────────────────────────────────
-  const condicionalFuerza       = round1(condicional * 0.40);
-  const condicionalVelocidad    = round1(condicional * 0.30);
-  const condicionalResistencia  = round1(condicional * 0.20);
-  const condicionalFlexibilidad = round1(condicional * 0.10);
+  const condicionalFuerza = round1(condicional * 0.4);
+  const condicionalVelocidad = round1(condicional * 0.3);
+  const condicionalResistencia = round1(condicional * 0.2);
+  const condicionalFlexibilidad = round1(condicional * 0.1);
 
   // ── Coordinativas sub-blocks ─────────────────────────────────────────────────
-  const coordinativoDiferenciacion = round1(coordinativo * 0.10);
-  const coordinativoAcoplamiento   = round1(coordinativo * 0.10);
-  const coordinativoOrientacion    = round1(coordinativo * 0.20);
-  const coordinativoEquilibrio     = round1(coordinativo * 0.20);
-  const coordinativoCambio         = round1(coordinativo * 0.10);
-  const coordinativoRitmica        = round1(coordinativo * 0.10);
-  const coordinativoRelajacion     = round1(coordinativo * 0.20);
+  const coordinativoDiferenciacion = round1(coordinativo * 0.1);
+  const coordinativoAcoplamiento = round1(coordinativo * 0.1);
+  const coordinativoOrientacion = round1(coordinativo * 0.2);
+  const coordinativoEquilibrio = round1(coordinativo * 0.2);
+  const coordinativoCambio = round1(coordinativo * 0.1);
+  const coordinativoRitmica = round1(coordinativo * 0.1);
+  const coordinativoRelajacion = round1(coordinativo * 0.2);
 
   // ── Técnica sub-blocks ───────────────────────────────────────────────────────
-  const tecnicoPatadas       = round1(tecnico * 0.50);
-  const tecnicoPunos         = round1(tecnico * 0.10);
-  const tecnicoBloqueos      = round1(tecnico * 0.20);
-  const tecnicoDesplazamiento = round1(tecnico * 0.20);
+  const tecnicoPatadas = round1(tecnico * 0.5);
+  const tecnicoPunos = round1(tecnico * 0.1);
+  const tecnicoBloqueos = round1(tecnico * 0.2);
+  const tecnicoDesplazamiento = round1(tecnico * 0.2);
 
   // ── Táctica Simple sub-blocks ────────────────────────────────────────────────
-  const tacticoAprendizaje   = round1(tacticoSimple * 0.50);
-  const tacticoMecanizacion  = round1(tacticoSimple * 0.40);
-  const tacticoAutomatizacion = round1(tacticoSimple * 0.10);
+  const tacticoAprendizaje = round1(tacticoSimple * 0.5);
+  const tacticoMecanizacion = round1(tacticoSimple * 0.4);
+  const tacticoAutomatizacion = round1(tacticoSimple * 0.1);
 
   return {
     adaptAnatomica,
@@ -523,41 +541,41 @@ export function computeFuncionSubdistribution(
   }
 
   // ── Top-level blocks ────────────────────────────────────────────────────────
-  const condicional     = round1(funcionMinutes * 0.30);
-  const coordinativo    = round1(funcionMinutes * 0.15);
-  const tecnico         = round1(funcionMinutes * 0.10);
-  const tacticoSimple   = round1(funcionMinutes * 0.30);
+  const condicional = round1(funcionMinutes * 0.3);
+  const coordinativo = round1(funcionMinutes * 0.15);
+  const tecnico = round1(funcionMinutes * 0.1);
+  const tacticoSimple = round1(funcionMinutes * 0.3);
   const tacticoComplejo = round1(funcionMinutes * 0.15);
 
   // ── Condicionales sub-blocks ─────────────────────────────────────────────────
-  const condicionalFuerza       = round1(condicional * 0.30);
-  const condicionalResistencia  = round1(condicional * 0.30);
-  const condicionalVelocidad    = round1(condicional * 0.30);
-  const condicionalFlexibilidad = round1(condicional * 0.10);
+  const condicionalFuerza = round1(condicional * 0.3);
+  const condicionalResistencia = round1(condicional * 0.3);
+  const condicionalVelocidad = round1(condicional * 0.3);
+  const condicionalFlexibilidad = round1(condicional * 0.1);
 
   // ── Coordinativas sub-blocks ─────────────────────────────────────────────────
-  const coordinativoDiferenciacion = round1(coordinativo * 0.10);
-  const coordinativoAcoplamiento   = round1(coordinativo * 0.10);
-  const coordinativoOrientacion    = round1(coordinativo * 0.20);
-  const coordinativoEquilibrio     = round1(coordinativo * 0.20);
-  const coordinativoCambio         = round1(coordinativo * 0.10);
-  const coordinativoRitmica        = round1(coordinativo * 0.10);
-  const coordinativoRelajacion     = round1(coordinativo * 0.20);
+  const coordinativoDiferenciacion = round1(coordinativo * 0.1);
+  const coordinativoAcoplamiento = round1(coordinativo * 0.1);
+  const coordinativoOrientacion = round1(coordinativo * 0.2);
+  const coordinativoEquilibrio = round1(coordinativo * 0.2);
+  const coordinativoCambio = round1(coordinativo * 0.1);
+  const coordinativoRitmica = round1(coordinativo * 0.1);
+  const coordinativoRelajacion = round1(coordinativo * 0.2);
 
   // ── Técnica sub-blocks ───────────────────────────────────────────────────────
-  const tecnicoPatadas        = round1(tecnico * 0.50);
-  const tecnicoPunos          = round1(tecnico * 0.10);
-  const tecnicoBloqueos       = round1(tecnico * 0.20);
-  const tecnicoDesplazamiento = round1(tecnico * 0.20);
+  const tecnicoPatadas = round1(tecnico * 0.5);
+  const tecnicoPunos = round1(tecnico * 0.1);
+  const tecnicoBloqueos = round1(tecnico * 0.2);
+  const tecnicoDesplazamiento = round1(tecnico * 0.2);
 
   // ── Táctica Simple sub-blocks ────────────────────────────────────────────────
-  const tacticoSimpleAprendizaje    = round1(tacticoSimple * 0.10);
-  const tacticoSimpleMecanizacion   = round1(tacticoSimple * 0.50);
-  const tacticoSimpleAutomatizacion = round1(tacticoSimple * 0.40);
+  const tacticoSimpleAprendizaje = round1(tacticoSimple * 0.1);
+  const tacticoSimpleMecanizacion = round1(tacticoSimple * 0.5);
+  const tacticoSimpleAutomatizacion = round1(tacticoSimple * 0.4);
 
   // ── Táctica Compleja sub-blocks ───────────────────────────────────────────────
-  const tacticoComplejoDecision3 = round1(tacticoComplejo * 0.60);
-  const tacticoComplejoDecision5 = round1(tacticoComplejo * 0.40);
+  const tacticoComplejoDecision3 = round1(tacticoComplejo * 0.6);
+  const tacticoComplejoDecision5 = round1(tacticoComplejo * 0.4);
 
   return {
     condicional,
@@ -615,28 +633,28 @@ export function computeCognicionSubdistribution(
   }
 
   // ── Top-level blocks ────────────────────────────────────────────────────────
-  const condicional     = round1(cognicionMinutes * 0.28);
-  const coordinativo    = round1(cognicionMinutes * 0.18);
+  const condicional = round1(cognicionMinutes * 0.28);
+  const coordinativo = round1(cognicionMinutes * 0.18);
   const tacticoComplejo = round1(cognicionMinutes * 0.54);
 
   // ── Condicionales sub-blocks ─────────────────────────────────────────────────
-  const condicionalFuerza       = round1(condicional * 0.40);
-  const condicionalResistencia  = round1(condicional * 0.20);
-  const condicionalVelocidad    = round1(condicional * 0.30);
-  const condicionalFlexibilidad = round1(condicional * 0.10);
+  const condicionalFuerza = round1(condicional * 0.4);
+  const condicionalResistencia = round1(condicional * 0.2);
+  const condicionalVelocidad = round1(condicional * 0.3);
+  const condicionalFlexibilidad = round1(condicional * 0.1);
 
   // ── Coordinativas sub-blocks ─────────────────────────────────────────────────
-  const coordinativoDiferenciacion = round1(coordinativo * 0.10);
-  const coordinativoAcoplamiento   = round1(coordinativo * 0.10);
-  const coordinativoOrientacion    = round1(coordinativo * 0.30);
-  const coordinativoEquilibrio     = round1(coordinativo * 0.20);
-  const coordinativoCambio         = round1(coordinativo * 0.05);
-  const coordinativoRitmica        = round1(coordinativo * 0.05);
-  const coordinativoRelajacion     = round1(coordinativo * 0.20);
+  const coordinativoDiferenciacion = round1(coordinativo * 0.1);
+  const coordinativoAcoplamiento = round1(coordinativo * 0.1);
+  const coordinativoOrientacion = round1(coordinativo * 0.3);
+  const coordinativoEquilibrio = round1(coordinativo * 0.2);
+  const coordinativoCambio = round1(coordinativo * 0.05);
+  const coordinativoRitmica = round1(coordinativo * 0.05);
+  const coordinativoRelajacion = round1(coordinativo * 0.2);
 
   // ── Táctica Compleja sub-blocks ───────────────────────────────────────────────
-  const tacticoComplejoDecision3 = round1(tacticoComplejo * 0.30);
-  const tacticoComplejoDecision5 = round1(tacticoComplejo * 0.70);
+  const tacticoComplejoDecision3 = round1(tacticoComplejo * 0.3);
+  const tacticoComplejoDecision5 = round1(tacticoComplejo * 0.7);
 
   return {
     condicional,
@@ -696,10 +714,10 @@ export function computeFullMacrocycleDistribution(input: {
   // F-02
   const efc = computeEfcDistribution({
     totalMinutes: volume.totalMinutes,
-    totalWeeks:   volume.totalWeeks,
-    ePercentage:  input.ePercentage,
-    fPercentage:  input.fPercentage,
-    cPercentage:  input.cPercentage,
+    totalWeeks: volume.totalWeeks,
+    ePercentage: input.ePercentage,
+    fPercentage: input.fPercentage,
+    cPercentage: input.cPercentage,
   });
 
   // F-03
@@ -714,18 +732,18 @@ export function computeFullMacrocycleDistribution(input: {
 
   return {
     // F-01 fields
-    totalDays:    volume.totalDays,
-    totalWeeks:   volume.totalWeeks,
+    totalDays: volume.totalDays,
+    totalWeeks: volume.totalWeeks,
     totalMinutes: volume.totalMinutes,
-    totalHours:   volume.totalHours,
+    totalHours: volume.totalHours,
 
     // F-02 fields
     estructuraMinutes: efc.estructuraMinutes,
-    funcionMinutes:    efc.funcionMinutes,
-    cognicionMinutes:  efc.cognicionMinutes,
+    funcionMinutes: efc.funcionMinutes,
+    cognicionMinutes: efc.cognicionMinutes,
     estructuraSemanas: efc.estructuraSemanas,
-    funcionSemanas:    efc.funcionSemanas,
-    cognicionSemanas:  efc.cognicionSemanas,
+    funcionSemanas: efc.funcionSemanas,
+    cognicionSemanas: efc.cognicionSemanas,
 
     // F-03 fields
     tiposMicrociclo,
