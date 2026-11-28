@@ -4,11 +4,13 @@ import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
+  ArrowRight,
   Calendar,
   CheckCircle2,
   ChevronDown,
   Clock,
   Info,
+  Layers,
   Loader2,
   Pencil,
   PlusCircle,
@@ -293,7 +295,9 @@ export function MacrocyclePlannerClient({
 
   // ── Save state ────────────────────────────────────────────────────────────
   const [saveResult, setSaveResult] = useState<
-    { success: true; id: string } | { success: false; error: string } | null
+    | { success: true; id: string; mesocycleCount?: number }
+    | { success: false; error: string }
+    | null
   >(null);
 
   // ── Active subdistribution tab ────────────────────────────────────────────
@@ -912,17 +916,53 @@ export function MacrocyclePlannerClient({
                 {saveResult.error}
               </p>
             )}
-            {saveResult?.success === true && (
-              <p
-                role="status"
-                className="flex items-center gap-2 text-sm text-green-400"
-              >
-                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                {selectedMacrocycle
-                  ? "Macrociclo actualizado correctamente."
-                  : "Macrociclo guardado correctamente."}
-              </p>
-            )}
+            {saveResult?.success === true &&
+              (!selectedMacrocycle ? (
+                /* Banner de próximo paso — sólo al crear, no al editar */
+                <div
+                  role="status"
+                  className="flex flex-wrap items-center gap-4 rounded-xl border border-green-500/30 bg-green-500/10 px-4 py-3"
+                >
+                  <div className="flex items-center gap-2 text-sm text-green-400">
+                    <CheckCircle2
+                      className="h-4 w-4 shrink-0"
+                      aria-hidden="true"
+                    />
+                    <span>
+                      Macrociclo guardado.{" "}
+                      <strong className="text-green-300">
+                        {saveResult.mesocycleCount ?? 0} mesociclo
+                        {saveResult.mesocycleCount !== 1 ? "s" : ""} generado
+                        {saveResult.mesocycleCount !== 1 ? "s" : ""}{" "}
+                        automáticamente.
+                      </strong>
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                    <Layers
+                      className="h-4 w-4 shrink-0 text-amber-400"
+                      aria-hidden="true"
+                    />
+                    El siguiente paso es planificar los microciclos de cada
+                    mesociclo.
+                  </div>
+                  <a
+                    href={`/dashboard/trainings/efc/mesocycle?athleteId=${form.athleteId}`}
+                    className="ml-auto inline-flex h-9 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-primary"
+                  >
+                    Ir a Mesociclos
+                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  </a>
+                </div>
+              ) : (
+                <p
+                  role="status"
+                  className="flex items-center gap-2 text-sm text-green-400"
+                >
+                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                  Macrociclo actualizado correctamente.
+                </p>
+              ))}
           </div>
         </div>
       </section>

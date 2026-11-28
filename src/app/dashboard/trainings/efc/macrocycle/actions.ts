@@ -15,7 +15,10 @@ import { computeFullMacrocycleDistribution } from "@/domain/efc-training";
  */
 export async function saveMacrocycleAction(
   formData: FormData,
-): Promise<{ success: true; id: string } | { success: false; error: string }> {
+): Promise<
+  | { success: true; id: string; mesocycleCount: number }
+  | { success: false; error: string }
+> {
   try {
     const membership = await requireOperationalMembership();
 
@@ -64,7 +67,8 @@ export async function saveMacrocycleAction(
       { macrocycles: deps.macrocycles, mesocycles: deps.mesocycles },
     );
 
-    return { success: true, id: result.id };
+    const mesocycles = await deps.mesocycles.findByMacrocycleId(result.id);
+    return { success: true, id: result.id, mesocycleCount: mesocycles.length };
   } catch (err) {
     const message =
       err instanceof Error ? err.message : "Error inesperado al guardar.";

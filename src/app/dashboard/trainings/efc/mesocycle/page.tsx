@@ -59,7 +59,7 @@ function WeekBar({
   const end = new Date(macrocycle.competitionDate);
   const totalWeeks = Math.max(
     1,
-    Math.round((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24 * 7)),
+    Math.floor((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24 * 7)),
   );
 
   return (
@@ -115,7 +115,7 @@ export default async function MesocyclePage({
     : [null, []];
 
   const totalWeeks = macrocycle
-    ? Math.round(
+    ? Math.floor(
         (new Date(macrocycle.competitionDate).getTime() -
           new Date(macrocycle.startDate).getTime()) /
           (1000 * 60 * 60 * 24 * 7),
