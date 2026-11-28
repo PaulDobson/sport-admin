@@ -24,12 +24,19 @@ export default async function LoadChartsPage({
     ? await efc.microcycles.findByMacrocycleId(macrocycle.id)
     : [];
 
-  // Collect loads for each microcycle
+  // Aggregate planned minutes per microcycle from its sessions
   const microcycleLoads = await Promise.all(
-    microcycles.map(async (mc) => ({
-      microcycle: mc,
-      loads: await efc.microcycles.findLoadsByMicrocycleId(mc.id),
-    })),
+    microcycles.map(async (mc) => {
+      const sessions = await efc.sessions.findSessionsByMicrocycle(
+        mc.id,
+        membership.tenantId,
+      );
+      const totalMinutes = sessions.reduce(
+        (s, ses) => s + ses.plannedMinutes,
+        0,
+      );
+      return { microcycle: mc, totalMinutes };
+    }),
   );
 
   return (

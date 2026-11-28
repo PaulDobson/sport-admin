@@ -7,6 +7,9 @@ import {
   BookOpen,
   BarChart2,
   ArrowLeft,
+  Layers,
+  ClipboardList,
+  Lock,
 } from "lucide-react";
 import Link from "next/link";
 import { requireOperationalMembership } from "@/app/_lib/operational-context";
@@ -42,15 +45,19 @@ export default async function EfcPage({
       ])
     : [null, null];
 
-  // Fetch sRPE for ACWR calculation (last 28 days)
+  // Fetch sRPE for ACWR calculation (last 28 days) — now sourced from sessions
   const acwrResult =
     athleteId && macrocycle
       ? computeAcwr(
-          await efc.microcycles.findRecentSrpeByAthlete(
-            athleteId,
-            membership.tenantId,
-            28,
-          ),
+          (
+            await efc.sessions.findRecentSessionsByAthlete(
+              athleteId,
+              membership.tenantId,
+              28,
+            )
+          )
+            .filter((r) => r.srpe !== null)
+            .map((r) => ({ date: r.date, srpe: r.srpe as number })),
         )
       : null;
 
@@ -60,6 +67,36 @@ export default async function EfcPage({
       ? ((await efc.microcycles.findByMacrocycleId(macrocycle.id)).at(-1)
           ?.weekNumber ?? null)
       : null;
+
+  // Determine which modules require a macrocycle (locked when no macrocycle)
+  const requiresMacrocycle = new Set([
+    "efc/mesocycle",
+    "efc/microcycle",
+    "efc/session",
+    "efc/one-rm",
+    "efc/load-charts",
+    "efc/weight-control",
+  ]);
+
+  const modules = [
+    { href: "efc/macrocycle", label: "Macrociclo", icon: Calendar },
+    { href: "efc/mesocycle", label: "Mesociclos", icon: Layers },
+    { href: "efc/microcycle", label: "Microciclos", icon: BarChart2 },
+    { href: "efc/session", label: "Sesiones", icon: ClipboardList },
+    { href: "efc/one-rm", label: "Calculadora 1RM", icon: Dumbbell },
+    { href: "efc/load-charts", label: "Ondulación", icon: TrendingUp },
+    { href: "efc/library", label: "Biblioteca EFC", icon: BookOpen },
+    { href: "efc/weight-control", label: "Control de Peso", icon: Scale },
+  ];
+
+  // A module is locked if: no athlete selected, OR athlete has no macrocycle
+  // and the module requires one. Macrocycle and Biblioteca are always reachable
+  // once an athlete is selected.
+  function isLocked(href: string): boolean {
+    if (!athleteId) return true;
+    if (!macrocycle && requiresMacrocycle.has(href)) return true;
+    return false;
+  }
 
   return (
     <div className="space-y-8 pb-4 pt-2">
@@ -89,34 +126,57 @@ export default async function EfcPage({
         </p>
       </header>
 
+      {/* ── Step 1: Athlete selector — shown prominently when no athlete ── */}
+      {!athleteId && <EfcAthleteSelector athletes={athletes} />}
+
       {/* ── Quick-access nav ─────────────────────────────────────────────── */}
       <nav
         aria-label="Módulos EFC"
-        className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6"
+        className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8"
       >
-        {[
-          { href: "efc/macrocycle", label: "Macrociclo", icon: Calendar },
-          { href: "efc/microcycle", label: "Microciclos", icon: BarChart2 },
-          { href: "efc/one-rm", label: "Calculadora 1RM", icon: Dumbbell },
-          { href: "efc/load-charts", label: "Ondulación", icon: TrendingUp },
-          { href: "efc/library", label: "Biblioteca EFC", icon: BookOpen },
-          { href: "efc/weight-control", label: "Control de Peso", icon: Scale },
-        ].map(({ href, label, icon: Icon }) => (
-          <Link
-            key={href}
-            href={`/dashboard/trainings/${href}${athleteId ? `?athleteId=${athleteId}` : ""}`}
-            className="flex flex-col items-center gap-2 rounded-xl border border-border bg-card px-3 py-4 text-center text-xs font-semibold transition-colors hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-primary"
-          >
-            <Icon className="h-5 w-5 text-amber-400" aria-hidden="true" />
-            {label}
-          </Link>
-        ))}
+        {modules.map(({ href, label, icon: Icon }) => {
+          const locked = isLocked(href);
+          const needsMacro =
+            athleteId && !macrocycle && requiresMacrocycle.has(href);
+          const title = !athleteId
+            ? "Selecciona un deportista primero"
+            : needsMacro
+              ? "Requiere un macrociclo activo"
+              : label;
+
+          if (locked) {
+            return (
+              <div
+                key={href}
+                title={title}
+                aria-disabled="true"
+                className="relative flex flex-col items-center gap-2 rounded-xl border border-border bg-card px-3 py-4 text-center text-xs font-semibold opacity-40 cursor-not-allowed select-none"
+              >
+                <Icon className="h-5 w-5 text-amber-400" aria-hidden="true" />
+                {label}
+                <Lock
+                  className="absolute right-2 top-2 h-3 w-3 text-muted-foreground"
+                  aria-hidden="true"
+                />
+              </div>
+            );
+          }
+
+          return (
+            <Link
+              key={href}
+              href={`/dashboard/trainings/${href}?athleteId=${athleteId}`}
+              className="flex flex-col items-center gap-2 rounded-xl border border-border bg-card px-3 py-4 text-center text-xs font-semibold transition-colors hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-primary"
+            >
+              <Icon className="h-5 w-5 text-amber-400" aria-hidden="true" />
+              {label}
+            </Link>
+          );
+        })}
       </nav>
 
-      {/* ── Athlete selector (shows when no athlete is picked) ───────────── */}
-      {!athleteId ? (
-        <EfcAthleteSelector athletes={athletes} />
-      ) : (
+      {/* ── Step 2: Dashboard — shown when athlete is selected ───────────── */}
+      {athleteId && (
         <Suspense
           fallback={<div className="h-32 animate-pulse rounded-xl bg-card" />}
         >

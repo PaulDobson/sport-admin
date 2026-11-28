@@ -82,7 +82,9 @@ export class SupabaseMacrocycleRepository implements MacrocycleRepositoryPort {
     tenantId: string,
   ): Promise<EfcMacrocycle | null> {
     const today = new Date().toISOString().slice(0, 10);
-    const { data, error } = await this.q
+
+    // 1. Try a macrocycle whose date range includes today
+    const { data: current, error: e1 } = await this.q
       .select("*")
       .eq("athlete_id", athleteId)
       .eq("tenant_id", tenantId)
@@ -91,8 +93,20 @@ export class SupabaseMacrocycleRepository implements MacrocycleRepositoryPort {
       .order("start_date", { ascending: false })
       .limit(1)
       .maybeSingle();
-    if (error) throw error;
-    return data ? toMacrocycle(data as MacrocycleRow) : null;
+    if (e1) throw e1;
+    if (current) return toMacrocycle(current as MacrocycleRow);
+
+    // 2. No current macrocycle — fall back to the most recent one
+    //    (future or past), ordered by start_date descending.
+    const { data: latest, error: e2 } = await this.q
+      .select("*")
+      .eq("athlete_id", athleteId)
+      .eq("tenant_id", tenantId)
+      .order("start_date", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (e2) throw e2;
+    return latest ? toMacrocycle(latest as MacrocycleRow) : null;
   }
 
   async save(input: SaveMacrocycleInput): Promise<EfcMacrocycle> {

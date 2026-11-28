@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { Users } from "lucide-react";
+import { Users, ChevronRight } from "lucide-react";
 import type { Student } from "@/domain/instructor-operations/student";
 
 interface Props {
@@ -9,8 +9,9 @@ interface Props {
 }
 
 /**
- * EfcAthleteSelector — shown when no athleteId is in the URL.
- * Redirects to the same page with ?athleteId= after selection.
+ * EfcAthleteSelector — shown above the module grid when no athleteId is in
+ * the URL. Acts as a clear "step 1" prompt before the rest of the panel
+ * becomes usable.
  */
 export function EfcAthleteSelector({ athletes }: Props) {
   const router = useRouter();
@@ -22,35 +23,53 @@ export function EfcAthleteSelector({ athletes }: Props) {
 
   return (
     <section
-      className="flex flex-col items-center gap-5 rounded-2xl border border-border bg-card px-6 py-12 text-center"
-      aria-label="Selección de deportista"
+      className="flex items-start gap-4 rounded-xl border border-amber-500/30 bg-amber-500/5 px-5 py-4"
+      aria-label="Selección de deportista requerida"
     >
-      <span className="flex h-14 w-14 items-center justify-center rounded-full bg-amber-500/15 text-amber-400">
-        <Users className="h-7 w-7" aria-hidden="true" />
+      {/* Step indicator */}
+      <span
+        className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-amber-500 text-xs font-bold text-black"
+        aria-hidden="true"
+      >
+        1
       </span>
-      <div className="space-y-1">
-        <h2 className="text-lg font-semibold">Selecciona un deportista</h2>
-        <p className="max-w-sm text-sm text-muted-foreground">
-          El dashboard EFC, el planificador y la calculadora 1RM se adaptarán al período activo del deportista.
-        </p>
-      </div>
-      <label className="w-full max-w-xs">
-        <span className="sr-only">Deportista</span>
-        <select
-          onChange={handleChange}
-          defaultValue=""
-          className="h-11 w-full rounded-lg border border-input bg-background px-3 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-primary"
-        >
-          <option value="" disabled>
-            — Elegir deportista —
-          </option>
-          {athletes.map((a) => (
-            <option key={a.id} value={a.id}>
-              {a.fullName}
+
+      <div className="flex flex-1 flex-wrap items-center gap-3">
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-foreground">
+            Selecciona un deportista para comenzar
+          </p>
+          <p className="text-xs text-muted-foreground">
+            Los módulos se habilitarán una vez elijas al deportista.
+          </p>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-2">
+          <Users className="h-4 w-4 text-amber-400" aria-hidden="true" />
+          <label className="sr-only" htmlFor="efc-athlete-select">
+            Deportista
+          </label>
+          <select
+            id="efc-athlete-select"
+            onChange={handleChange}
+            defaultValue=""
+            className="h-9 rounded-lg border border-input bg-background px-3 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-primary"
+          >
+            <option value="" disabled>
+              — Elegir deportista —
             </option>
-          ))}
-        </select>
-      </label>
+            {athletes.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.fullName}
+              </option>
+            ))}
+          </select>
+          <ChevronRight
+            className="h-4 w-4 text-muted-foreground"
+            aria-hidden="true"
+          />
+        </div>
+      </div>
     </section>
   );
 }

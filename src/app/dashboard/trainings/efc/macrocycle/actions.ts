@@ -61,7 +61,7 @@ export async function saveMacrocycleAction(
             ? justification.trim()
             : null,
       },
-      deps,
+      { macrocycles: deps.macrocycles, mesocycles: deps.mesocycles },
     );
 
     return { success: true, id: result.id };
@@ -149,7 +149,7 @@ export async function updateMacrocycleAction(
     }
 
     // Verify domain constraint: at least 4 weeks
-    computeFullMacrocycleDistribution(parsed.data);
+    const distribution = computeFullMacrocycleDistribution(parsed.data);
 
     const deps = await createEfcTrainingDeps();
     const result = await deps.macrocycles.update(
@@ -158,10 +158,41 @@ export async function updateMacrocycleAction(
       parsed.data,
     );
 
+    // Regenerate mesocycles — replace existing draft with fresh one
+    await deps.mesocycles.replaceAll(macrocycleId, []);
+    const { generateAndSaveMesocycleDraft } =
+      await import("@/application/efc-training/use-cases/save-mesocycle");
+    await generateAndSaveMesocycleDraft(
+      macrocycleId,
+      {
+        estructuraSemanas: distribution.estructuraSemanas,
+        funcionSemanas: distribution.funcionSemanas,
+        cognicionSemanas: distribution.cognicionSemanas,
+      },
+      { mesocycles: deps.mesocycles },
+    );
+
     return { success: true, id: result.id };
   } catch (err) {
     const message =
       err instanceof Error ? err.message : "Error inesperado al actualizar.";
+    return { success: false, error: message };
+  }
+}
+
+// ─── Delete ───────────────────────────────────────────────────────────────────
+
+export async function deleteMacrocycleAction(
+  macrocycleId: string,
+): Promise<{ success: true } | { success: false; error: string }> {
+  try {
+    const membership = await requireOperationalMembership();
+    const deps = await createEfcTrainingDeps();
+    await deps.macrocycles.delete(macrocycleId, membership.tenantId);
+    return { success: true };
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : "Error inesperado al eliminar.";
     return { success: false, error: message };
   }
 }
