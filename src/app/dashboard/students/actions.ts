@@ -1,15 +1,10 @@
 "use server";
 
-import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { archiveStudent } from "@/application/instructor-operations/use-cases/archive-student";
 import { createStudent } from "@/application/instructor-operations/use-cases/create-student";
 import { updateStudent } from "@/application/instructor-operations/use-cases/update-student";
 import { createHealthCondition } from "@/application/evolution-health-attendance/use-cases/manage-student-health";
-import {
-  getTenantHealthPolicy,
-  registerStudentHealthConsent,
-} from "@/application/evolution-health-attendance/use-cases/manage-student-privacy";
 import { assignMembership } from "@/application/instructor-finance/use-cases/manage-membership";
 import { UnauthorizedError } from "@/domain/shared/errors";
 import { createEvolutionHealthAttendanceDeps } from "@/infrastructure/composition/evolution-health-attendance-composition";
@@ -52,36 +47,14 @@ export async function createStudentAction(
   const contactPhone = String(formData.get("contactPhone") ?? "").trim();
   const photoUrl = String(formData.get("photoUrl") ?? "").trim();
   const allergyNotes = String(formData.get("allergies") ?? "").trim();
-  const representedConsentConfirmed =
-    formData.get("representedConsentConfirmed") === "confirmed";
   const operations = await createInstructorOperationsDeps();
   let health: Awaited<
     ReturnType<typeof createEvolutionHealthAttendanceDeps>
   > | null = null;
 
-  let policyVersion: string | undefined;
   if (allergyNotes) {
-    if (!representedConsentConfirmed) {
-      return {
-        error:
-          "Para guardar alergias, confirma que el alumno o su tutor otorgó consentimiento explícito.",
-        saved: false,
-      };
-    }
     try {
       health = await createEvolutionHealthAttendanceDeps();
-      const policy = await getTenantHealthPolicy(
-        { tenantId: membership.tenantId },
-        health,
-      );
-      if (!policy.healthEnabled || !policy.policyVersion) {
-        return {
-          error:
-            "No se pueden guardar alergias hasta que la política de salud esté aprobada y activa.",
-          saved: false,
-        };
-      }
-      policyVersion = policy.policyVersion;
     } catch (error) {
       return { error: formatActionError(error), saved: false };
     }
@@ -135,7 +108,7 @@ export async function createStudentAction(
   }
 
   if (allergyNotes) {
-    if (!health || !policyVersion || !studentId) {
+    if (!health || !studentId) {
       return {
         error:
           "El alumno fue creado, pero no se pudo iniciar el registro de alergias. Revisa su ficha antes de volver a enviar.",
@@ -144,17 +117,6 @@ export async function createStudentAction(
       };
     }
     try {
-      await registerStudentHealthConsent(
-        {
-          tenantId: membership.tenantId,
-          studentId,
-          policyVersion,
-          decision: "granted",
-          operationId: randomUUID(),
-          representedConsentConfirmed: true,
-        },
-        health,
-      );
       await createHealthCondition(
         {
           tenantId: membership.tenantId,

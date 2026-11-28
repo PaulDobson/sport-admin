@@ -1,9 +1,4 @@
-import type {
-  EfcMacrocycle,
-  EfcMicrocycle,
-  SessionLoad,
-  SessionSrpe,
-} from "@/domain/efc-training";
+import type { EfcMacrocycle, EfcMicrocycle } from "@/domain/efc-training";
 
 // ─── Macrocycle inputs ────────────────────────────────────────────────────────
 
@@ -19,7 +14,7 @@ export interface UpdateMacrocycleInput extends Partial<
   >
 > {}
 
-// ─── Port ─────────────────────────────────────────────────────────────────────
+// ─── Macrocycle port ──────────────────────────────────────────────────────────
 
 export interface MacrocycleRepositoryPort {
   findById(id: string, tenantId: string): Promise<EfcMacrocycle | null>;
@@ -49,43 +44,21 @@ export interface SaveMicrocycleInput extends Omit<
 > {}
 
 export interface UpdateMicrocycleInput extends Partial<
-  Omit<EfcMicrocycle, "id" | "macrocycleId" | "createdAt" | "updatedAt">
-> {}
-
-export interface SaveSrpeInput extends Omit<
-  SessionSrpe,
-  "id" | "srpe" | "createdAt"
+  Omit<EfcMicrocycle, "id" | "mesocycleId" | "createdAt" | "updatedAt">
 > {}
 
 // ─── Microcycle port ──────────────────────────────────────────────────────────
 
 export interface MicrocycleRepositoryPort {
   findById(id: string): Promise<EfcMicrocycle | null>;
+  findByMesocycleId(mesocycleId: string): Promise<EfcMicrocycle[]>;
+  /** Finds microcycles across all mesocycles of a macrocycle via join. */
   findByMacrocycleId(macrocycleId: string): Promise<EfcMicrocycle[]>;
   findByWeekNumber(
-    macrocycleId: string,
+    mesocycleId: string,
     weekNumber: number,
   ): Promise<EfcMicrocycle | null>;
   save(input: SaveMicrocycleInput): Promise<EfcMicrocycle>;
   update(id: string, data: UpdateMicrocycleInput): Promise<EfcMicrocycle>;
   delete(id: string): Promise<void>;
-  /** Returns all session load entries for a microcycle. */
-  findLoadsByMicrocycleId(microcycleId: string): Promise<SessionLoad[]>;
-  /** Replaces all session loads for a microcycle atomically. */
-  replaceLoads(
-    microcycleId: string,
-    tenantId: string,
-    loads: Array<Omit<SessionLoad, "id" | "createdAt">>,
-  ): Promise<SessionLoad[]>;
-  findSrpeByMicrocycleAndAthlete(
-    microcycleId: string,
-    athleteId: string,
-  ): Promise<SessionSrpe[]>;
-  upsertSrpe(input: SaveSrpeInput): Promise<SessionSrpe>;
-  /** Returns all sRPE records for an athlete in the last N days (for ACWR). */
-  findRecentSrpeByAthlete(
-    athleteId: string,
-    tenantId: string,
-    days: number,
-  ): Promise<Array<{ date: string; srpe: number }>>;
 }

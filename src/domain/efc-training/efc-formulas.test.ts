@@ -102,7 +102,7 @@ describe("computeMacrocycleVolume (F-01)", () => {
     ).toThrow();
   });
 
-  test("throws when totalWeeks < 10", () => {
+  test("throws when totalWeeks < 4", () => {
     // 60 days = 8 weeks
     expect(() =>
       computeMacrocycleVolume({
@@ -112,7 +112,7 @@ describe("computeMacrocycleVolume (F-01)", () => {
         trainingDaysPerWeek: 3,
         sessionsPerDay: 1,
       }),
-    ).toThrow(/10 weeks/i);
+    ).toThrow(/4 weeks/i);
   });
 
   test("throws when hoursPerSession < 0.5", () => {

@@ -12,6 +12,7 @@ import {
   Loader2,
   Pencil,
   PlusCircle,
+  Trash2,
   Users,
   X,
 } from "lucide-react";
@@ -22,7 +23,11 @@ import type {
 } from "@/domain/efc-training";
 import type { Student } from "@/domain/instructor-operations/student";
 import type { EfcMacrocycle } from "@/domain/efc-training";
-import { saveMacrocycleAction, updateMacrocycleAction } from "./actions";
+import {
+  saveMacrocycleAction,
+  updateMacrocycleAction,
+  deleteMacrocycleAction,
+} from "./actions";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -45,6 +50,8 @@ interface FormState {
   cPercentage: number;
   justification: string;
 }
+
+const MIN_WEEKS_MICROCYCLE = 4;
 
 type FullDistribution = MacrocycleDistribution & {
   subdistributions: {
@@ -259,6 +266,11 @@ export function MacrocyclePlannerClient({
   const [isPending, startTransition] = useTransition();
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // ── Local macrocycle list (supports optimistic delete) ────────────────────
+  const [macrocycles, setMacrocycles] =
+    useState<EfcMacrocycle[]>(existingMacrocycles);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
   // ── Form state ────────────────────────────────────────────────────────────
   const [form, setForm] = useState<FormState>({
     athleteId: initialAthleteId ?? athletes[0]?.id ?? "",
@@ -333,6 +345,26 @@ export function MacrocyclePlannerClient({
     setSaveResult(null);
   }
 
+  function handleDelete(id: string) {
+    if (
+      !confirm(
+        "¿Eliminar este macrociclo? Se eliminarán también todos sus mesociclos, microciclos y sesiones. Esta acción no se puede deshacer.",
+      )
+    )
+      return;
+    startTransition(async () => {
+      const res = await deleteMacrocycleAction(id);
+      if (res.success) {
+        setMacrocycles((prev) => prev.filter((m) => m.id !== id));
+        if (selectedMacrocycle?.id === id) clearSelection();
+        setDeleteError(null);
+        router.refresh();
+      } else {
+        setDeleteError(res.error);
+      }
+    });
+  }
+
   // ── Validation ────────────────────────────────────────────────────────────
   const percentSum = form.ePercentage + form.fPercentage + form.cPercentage;
   const percentagesAreDefault =
@@ -356,7 +388,7 @@ export function MacrocyclePlannerClient({
     percentSum === 100 &&
     justificationValid &&
     distribution !== null &&
-    distribution.totalWeeks >= 10 &&
+    distribution.totalWeeks >= MIN_WEEKS_MICROCYCLE &&
     !isPending;
 
   // ── Recalculation (debounced 500 ms) ──────────────────────────────────────
@@ -485,7 +517,7 @@ export function MacrocyclePlannerClient({
       </div>
 
       {/* ── Existing macrocycles list ─────────────────────────────────── */}
-      {existingMacrocycles.length > 0 && (
+      {macrocycles.length > 0 && (
         <details className="group rounded-xl border border-border bg-card">
           <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-primary">
             <Calendar
@@ -495,7 +527,7 @@ export function MacrocyclePlannerClient({
             <span className="flex-1">
               Macrociclos existentes
               <span className="ml-2 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
-                {existingMacrocycles.length}
+                {macrocycles.length}
               </span>
             </span>
             <ChevronDown
@@ -504,43 +536,58 @@ export function MacrocyclePlannerClient({
             />
           </summary>
           <div className="divide-y divide-border border-t border-border">
-            {existingMacrocycles.map((m) => {
+            {macrocycles.map((m) => {
               const isSelected = selectedMacrocycle?.id === m.id;
               return (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() =>
-                    isSelected ? clearSelection() : selectMacrocycle(m)
-                  }
-                  className={`flex w-full items-center gap-3 px-4 py-3 text-sm transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary ${
-                    isSelected ? "bg-primary/10" : ""
-                  }`}
-                  aria-pressed={isSelected}
-                  aria-label={`${isSelected ? "Deseleccionar" : "Editar"} macrociclo ${new Date(m.startDate).toLocaleDateString("es-CL")} al ${new Date(m.competitionDate).toLocaleDateString("es-CL")}`}
-                >
-                  <span className="flex-1 text-left text-muted-foreground">
-                    {new Date(m.startDate).toLocaleDateString("es-CL")}
-                    {" → "}
-                    {new Date(m.competitionDate).toLocaleDateString("es-CL")}
-                  </span>
-                  <span className="tabular-nums text-xs text-muted-foreground">
-                    E{m.ePercentage}/F{m.fPercentage}/C{m.cPercentage}
-                  </span>
-                  {isSelected ? (
-                    <X
-                      className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
-                      aria-hidden="true"
-                    />
-                  ) : (
-                    <Pencil
-                      className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
-                      aria-hidden="true"
-                    />
-                  )}
-                </button>
+                <div key={m.id} className="flex items-center gap-1 pr-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      isSelected ? clearSelection() : selectMacrocycle(m)
+                    }
+                    className={`flex flex-1 items-center gap-3 px-4 py-3 text-sm transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary ${
+                      isSelected ? "bg-primary/10" : ""
+                    }`}
+                    aria-pressed={isSelected}
+                    aria-label={`${isSelected ? "Deseleccionar" : "Editar"} macrociclo ${new Date(m.startDate).toLocaleDateString("es-CL")} al ${new Date(m.competitionDate).toLocaleDateString("es-CL")}`}
+                  >
+                    <span className="flex-1 text-left text-muted-foreground">
+                      {new Date(m.startDate).toLocaleDateString("es-CL")}
+                      {" → "}
+                      {new Date(m.competitionDate).toLocaleDateString("es-CL")}
+                    </span>
+                    <span className="tabular-nums text-xs text-muted-foreground">
+                      E{m.ePercentage}/F{m.fPercentage}/C{m.cPercentage}
+                    </span>
+                    {isSelected ? (
+                      <X
+                        className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <Pencil
+                        className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDelete(m.id)}
+                    disabled={isPending}
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground/50 transition-colors hover:bg-destructive/10 hover:text-destructive disabled:opacity-45"
+                    aria-label={`Eliminar macrociclo ${new Date(m.startDate).toLocaleDateString("es-CL")}`}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
               );
             })}
+            {deleteError && (
+              <p className="px-4 py-2 text-xs text-destructive" role="alert">
+                {deleteError}
+              </p>
+            )}
           </div>
         </details>
       )}
@@ -600,28 +647,21 @@ export function MacrocyclePlannerClient({
         </div>
 
         <div className="space-y-6 p-5">
-          {/* Athlete selector */}
-          <label className="grid gap-1.5 text-sm">
+          {/* Athlete display — read-only, set at the EFC dashboard level */}
+          <div className="grid gap-1.5 text-sm">
             <span className="flex items-center gap-1.5 font-medium text-muted-foreground">
               <Users className="h-4 w-4" aria-hidden="true" />
               Deportista
             </span>
-            <select
-              value={form.athleteId}
-              onChange={(e) => update("athleteId", e.target.value)}
-              className="h-11 w-full rounded-lg border border-input bg-background/50 px-3 text-sm text-foreground transition-colors focus-visible:outline-2 focus-visible:outline-primary"
-              aria-required="true"
-            >
-              <option value="" disabled>
-                — Elegir deportista —
-              </option>
-              {athletes.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.fullName}
-                </option>
-              ))}
-            </select>
-          </label>
+            <div className="flex h-11 items-center gap-2 rounded-lg border border-input bg-muted/40 px-3">
+              <span className="text-sm font-medium text-foreground">
+                {athletes.find((a) => a.id === form.athleteId)?.fullName ?? "—"}
+              </span>
+              <span className="ml-auto text-xs text-muted-foreground">
+                Seleccionado en el panel EFC
+              </span>
+            </div>
+          </div>
 
           {/* Dates */}
           <div className="grid gap-4 sm:grid-cols-2">
@@ -888,7 +928,7 @@ export function MacrocyclePlannerClient({
       </section>
 
       {/* ── Real-time results ─────────────────────────────────────────── */}
-      {distribution && distribution.totalWeeks >= 10 && (
+      {distribution && distribution.totalWeeks >= 4 && (
         <div className="space-y-5">
           {/* Summary cards */}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -1109,7 +1149,7 @@ export function MacrocyclePlannerClient({
       {/* Minimum weeks warning */}
       {distribution &&
         distribution.totalWeeks > 0 &&
-        distribution.totalWeeks < 10 && (
+        distribution.totalWeeks < MIN_WEEKS_MICROCYCLE && (
           <div
             role="alert"
             className="flex gap-3 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-400"
@@ -1119,7 +1159,7 @@ export function MacrocyclePlannerClient({
               aria-hidden="true"
             />
             <p>
-              El macrociclo debe tener al menos 10 semanas. Actualmente tiene{" "}
+              El macrociclo debe tener al menos 4 semanas. Actualmente tiene{" "}
               <strong>{distribution.totalWeeks}</strong> semanas.
             </p>
           </div>

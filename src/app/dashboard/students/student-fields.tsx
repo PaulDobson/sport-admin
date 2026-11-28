@@ -470,7 +470,7 @@ export function HealthSection({
   return (
     <OptionalStudentSection
       title="Información de salud"
-      description="Alergias con consentimiento explícito"
+      description="Alergias del alumno"
       icon={<HeartPulse className="h-4 w-4" />}
     >
       <label className="grid min-w-0 gap-1.5 text-sm sm:col-span-2">
@@ -489,26 +489,6 @@ export function HealthSection({
           className="min-w-0 rounded-lg border border-input bg-background/50 px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground transition-colors"
         />
       </label>
-
-      <p className="text-xs text-muted-foreground sm:col-span-2">
-        Las alergias requieren una política de salud aprobada y consentimiento
-        explícito del alumno o su tutor.
-      </p>
-
-      {allergies.trim() ? (
-        <label className="flex min-h-11 items-start gap-3 text-sm sm:col-span-2">
-          <StudentCheckbox
-            name="representedConsentConfirmed"
-            value="confirmed"
-            required
-            className="mt-0.5 h-4 w-4 shrink-0 rounded border-input accent-primary"
-          />
-          <span className="leading-5">
-            Confirmo que el alumno o su tutor otorgó consentimiento explícito
-            para registrar estos datos de salud.
-          </span>
-        </label>
-      ) : null}
     </OptionalStudentSection>
   );
 }

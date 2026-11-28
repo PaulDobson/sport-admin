@@ -260,9 +260,7 @@ export function StudentActionForm({
         }
       }}
     >
-      <fieldset disabled={pending} className="contents">
-        {children}
-      </fieldset>
+      {children}
     </form>
   );
 }

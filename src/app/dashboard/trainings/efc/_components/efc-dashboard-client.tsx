@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import {
-  AlertTriangle,
+  ArrowRight,
   Calendar,
   Clock,
   Download,
@@ -283,19 +283,91 @@ export function EfcDashboardClient({
         </div>
       )}
 
-      {/* ── Inactivity alert ─────────────────────────────────────────────── */}
+      {/* ── Next steps — shown when macrocycle exists but no microcycles yet ── */}
       {macrocycle && lastMicrocycleWeek === null && (
-        <div
-          className="flex items-center gap-3 rounded-xl border border-blue-500/30 bg-blue-500/10 px-4 py-3 text-sm text-blue-300"
-          role="alert"
+        <section
+          aria-label="Próximos pasos"
+          className="rounded-xl border border-primary/20 bg-primary/5 p-5"
         >
-          <AlertTriangle
-            className="h-4 w-4 shrink-0 text-blue-400"
-            aria-hidden="true"
-          />
-          Sin microciclos registrados. Crea el primer microciclo para comenzar
-          el seguimiento de carga.
-        </div>
+          <div className="mb-4 flex items-center gap-2">
+            <span
+              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground"
+              aria-hidden="true"
+            >
+              2
+            </span>
+            <h2 className="text-sm font-semibold">Próximos pasos</h2>
+            <span className="text-xs text-muted-foreground">
+              Macrociclo creado — continúa la planificación
+            </span>
+          </div>
+
+          <ol className="space-y-3">
+            {/* Step 1 — Mesocycles */}
+            <li className="flex items-start gap-3 rounded-lg border border-border bg-card p-3">
+              <span
+                className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-muted text-[11px] font-bold text-muted-foreground"
+                aria-hidden="true"
+              >
+                1
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium">Crea los mesociclos</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Divide el macrociclo en bloques de 3–6 semanas según el
+                  período EFC.
+                </p>
+              </div>
+              <Link
+                href={`/dashboard/trainings/efc/mesocycle?athleteId=${athleteId}`}
+                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-primary"
+              >
+                Ir a Mesociclos
+                <ArrowRight className="h-3 w-3" aria-hidden="true" />
+              </Link>
+            </li>
+
+            {/* Step 2 — Microcycles */}
+            <li className="flex items-start gap-3 rounded-lg border border-border bg-card p-3 opacity-50">
+              <span
+                className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-muted text-[11px] font-bold text-muted-foreground"
+                aria-hidden="true"
+              >
+                2
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium">Planifica los microciclos</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Asigna minutos por actividad para cada semana dentro del
+                  mesociclo.
+                </p>
+              </div>
+              <span className="inline-flex h-8 shrink-0 items-center rounded-lg border border-border px-3 text-xs text-muted-foreground">
+                Requiere mesociclos
+              </span>
+            </li>
+
+            {/* Step 3 — Sessions + ACWR */}
+            <li className="flex items-start gap-3 rounded-lg border border-border bg-card p-3 opacity-50">
+              <span
+                className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-muted text-[11px] font-bold text-muted-foreground"
+                aria-hidden="true"
+              >
+                3
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium">Registra sesiones y sRPE</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  El ACWR se calculará automáticamente al ingresar la carga
+                  interna de cada sesión.
+                </p>
+              </div>
+              <span className="inline-flex h-8 shrink-0 items-center rounded-lg border border-border px-3 text-xs text-muted-foreground">
+                Requiere microciclos
+              </span>
+            </li>
+          </ol>
+        </section>
       )}
 
       {/* ── ACWR widget ─────────────────────────────────────────────────── */}
@@ -355,18 +427,7 @@ export function EfcDashboardClient({
             </div>
           </div>
         </section>
-      ) : (
-        <aside className="flex items-start gap-3 rounded-xl border border-amber-500/20 bg-amber-500/5 px-4 py-3 text-sm text-amber-200/80">
-          <AlertTriangle
-            className="mt-0.5 h-4 w-4 shrink-0 text-amber-400"
-            aria-hidden="true"
-          />
-          <span>
-            El <strong>ACWR</strong> se calculará automáticamente al registrar
-            los sRPE de cada sesión en el constructor de microciclos.
-          </span>
-        </aside>
-      )}
+      ) : null}
     </div>
   );
 }
