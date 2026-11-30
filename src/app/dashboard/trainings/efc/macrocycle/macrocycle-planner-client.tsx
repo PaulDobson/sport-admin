@@ -219,9 +219,9 @@ function MacrocycleTimeline({ distribution }: TimelineProps) {
               role="listitem"
               aria-label={`Semana ${weekNo} — ${period === "E" ? "Estructura" : period === "F" ? "Función" : "Cognición"}`}
               className={`
-                flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg border
+                flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border
                 text-xs font-semibold
-                sm:h-9 sm:w-auto sm:min-w-[2.25rem]
+                sm:h-9 sm:w-auto sm:min-w-9
                 ${CELL_STYLES[period]}
               `}
             >

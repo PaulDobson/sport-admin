@@ -201,25 +201,18 @@ export async function saveSetAction(formData: FormData) {
   }
 }
 
-export async function updateSetAction(setId: string, formData: FormData) {
+export async function updateSetAction(
+  setId: string,
+  patch: {
+    workSeconds?: number | null;
+    restSeconds?: number | null;
+    rirTarget?: number | null;
+    rpeReal?: number | null;
+  },
+) {
   try {
     const deps = await createEfcTrainingDeps();
-
-    const workRaw = formData.get("workSeconds");
-    const restRaw = formData.get("restSeconds");
-    const rirRaw = formData.get("rirTarget");
-    const rpeRaw = formData.get("rpeReal");
-
-    await updateSet(
-      setId,
-      {
-        workSeconds: workRaw ? Number(workRaw) : null,
-        restSeconds: restRaw ? Number(restRaw) : null,
-        rirTarget: rirRaw ? Number(rirRaw) : null,
-        rpeReal: rpeRaw ? Number(rpeRaw) : null,
-      },
-      { sessions: deps.sessions },
-    );
+    await updateSet(setId, patch, { sessions: deps.sessions });
     return { success: true as const };
   } catch (err) {
     return {
@@ -309,6 +302,29 @@ export async function deleteExerciseAction(exerciseId: string) {
     return {
       success: false as const,
       error: err instanceof Error ? err.message : "Error al eliminar ejercicio",
+    };
+  }
+}
+
+export async function updateExerciseFieldsAction(
+  exerciseId: string,
+  patch: {
+    reps?: number | null;
+    loadKg?: number | null;
+    percentage1rm?: number | null;
+    cognitiveComplexity?: "low" | "medium" | "high";
+    withOpponent?: boolean;
+  },
+) {
+  try {
+    const deps = await createEfcTrainingDeps();
+    await updateExercise(exerciseId, patch, { sessions: deps.sessions });
+    return { success: true as const };
+  } catch (err) {
+    return {
+      success: false as const,
+      error:
+        err instanceof Error ? err.message : "Error al actualizar ejercicio",
     };
   }
 }

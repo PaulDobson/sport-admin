@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, useTransition, useMemo } from "react";
+import { useState, useTransition, useMemo, type ReactNode } from "react";
 import {
+  AlertTriangle,
   Plus,
   Trash2,
   ChevronDown,
@@ -43,9 +44,10 @@ import {
   deleteExerciseAction,
   searchExerciseLibraryAction,
   loadSessionHierarchyAction,
+  updateExerciseFieldsAction,
 } from "./actions";
 
-// ─── Types ─────────────────────────────────────────────────────────────────────
+// --- Types ---------------------------------------------------------------------
 
 type SessionIntensity = EfcSession["intensityTarget"];
 type BlockCategory = EfcBlock["category"];
@@ -61,9 +63,25 @@ interface Props {
   mesocycleWeekStart: number;
   /** Last week of the mesocycle (1-based, relative to macrocycle). */
   mesocycleWeekEnd: number;
+  /** EFC period of the mesocycle - fixed for all blocks in this session. */
+  mesocyclePeriod: EfcPeriod;
+  /**
+   * Target duration per session in minutes, derived from macrocycle.hoursPerSession.
+   * Used to guide the instructor on how long each session should be.
+   * Null when macrocycle data is unavailable.
+   */
+  plannedMinutesPerSession: number | null;
+  /** Pre-loaded blocks keyed by sessionId. Prevents the "all zeros on reload" problem. */
+  initialBlocks: Record<string, EfcBlock[]>;
+  /** Pre-loaded sets keyed by blockId. */
+  initialSets: Record<string, EfcSet[]>;
+  /** Pre-loaded exercises keyed by setId. */
+  initialExercises: Record<string, EfcExercise[]>;
+  /** Session IDs whose full hierarchy was loaded server-side. */
+  initialLoadedSessions: string[];
 }
 
-// ─── Date range helper ────────────────────────────────────────────────────────
+// --- Date range helper --------------------------------------------------------
 
 /**
  * Computes the ISO date range for a mesocycle given its week boundaries.
@@ -90,20 +108,20 @@ function mesocycleDateRange(
   };
 }
 
-/** Derives dayOfWeek (1=Mon…7=Sun) from an ISO date string. */
+/** Derives dayOfWeek (1=Mon...7=Sun) from an ISO date string. */
 function dayOfWeekFromDate(isoDate: string): number {
   const d = new Date(`${isoDate}T00:00:00Z`);
-  // getUTCDay(): 0=Sun,1=Mon…6=Sat → convert to 1=Mon…7=Sun
+  // getUTCDay(): 0=Sun,1=Mon...6=Sat -> convert to 1=Mon...7=Sun
   const utcDay = d.getUTCDay();
   return utcDay === 0 ? 7 : utcDay;
 }
 
 /** Returns a short day label from dayOfWeek number. */
 function dayLabel(dow: number): string {
-  return ["", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"][dow] ?? "";
+  return ["", "Lun", "Mar", "Mie", "Jue", "Vie", "Sab", "Dom"][dow] ?? "";
 }
 
-// ─── Exercise library search ───────────────────────────────────────────────────
+// --- Exercise library search ---------------------------------------------------
 
 function ExerciseLibrarySearch({
   onSelect,
@@ -132,11 +150,11 @@ function ExerciseLibrarySearch({
         type="text"
         value={query}
         onChange={(e) => handleSearch(e.target.value)}
-        placeholder="Buscar en biblioteca…"
+        placeholder="Buscar en biblioteca..."
         className="h-8 w-full rounded border border-input bg-background px-2 text-xs"
       />
       {searching && (
-        <p className="mt-1 text-xs text-muted-foreground">Buscando…</p>
+        <p className="mt-1 text-xs text-muted-foreground">Buscando...</p>
       )}
       {results.length > 0 && (
         <ul className="absolute z-20 mt-1 max-h-48 w-full overflow-y-auto rounded-lg border border-border bg-card shadow-lg">
@@ -153,7 +171,7 @@ function ExerciseLibrarySearch({
               >
                 <span className="font-medium">{ex.name}</span>
                 <span className="text-muted-foreground">
-                  {BLOCK_CATEGORY_LABELS[ex.category]} · {ex.subtype}
+                  {BLOCK_CATEGORY_LABELS[ex.category]} . {ex.subtype}
                 </span>
               </button>
             </li>
@@ -164,7 +182,427 @@ function ExerciseLibrarySearch({
   );
 }
 
-// ─── Main component ────────────────────────────────────────────────────────────
+// --- ExerciseRow --------------------------------------------------------------
+// Controlled inline editor for a single exercise within a set.
+// Saves each field on blur to avoid a save button.
+
+interface ExerciseRowProps {
+  ex: EfcExercise;
+  setId: string;
+  onToggleCompleted: (setId: string, exId: string, current: boolean) => void;
+  onDelete: (setId: string, exId: string) => void;
+  onFieldChange: (
+    exId: string,
+    patch: {
+      reps?: number | null;
+      loadKg?: number | null;
+      percentage1rm?: number | null;
+      cognitiveComplexity?: "low" | "medium" | "high";
+      withOpponent?: boolean;
+    },
+  ) => void;
+}
+
+function ExerciseRow({
+  ex,
+  setId,
+  onToggleCompleted,
+  onDelete,
+  onFieldChange,
+}: ExerciseRowProps) {
+  const [reps, setReps] = useState(ex.reps !== null ? String(ex.reps) : "");
+  const [loadKg, setLoadKg] = useState(
+    ex.loadKg !== null ? String(ex.loadKg) : "",
+  );
+  const [pct1rm, setPct1rm] = useState(
+    ex.percentage1rm !== null ? String(ex.percentage1rm) : "",
+  );
+  const [complexity, setComplexity] = useState(ex.cognitiveComplexity);
+  const [withOpponent, setWithOpponent] = useState(ex.withOpponent);
+
+  function commitReps() {
+    const val = reps !== "" ? Number(reps) : null;
+    if (val !== ex.reps) onFieldChange(ex.id, { reps: val });
+  }
+  function commitLoad() {
+    const val = loadKg !== "" ? Number(loadKg) : null;
+    if (val !== ex.loadKg) onFieldChange(ex.id, { loadKg: val });
+  }
+  function commitPct() {
+    const val = pct1rm !== "" ? Number(pct1rm) : null;
+    if (val !== ex.percentage1rm) onFieldChange(ex.id, { percentage1rm: val });
+  }
+  function commitComplexity(val: "low" | "medium" | "high") {
+    setComplexity(val);
+    if (val !== ex.cognitiveComplexity)
+      onFieldChange(ex.id, { cognitiveComplexity: val });
+  }
+  function commitOpponent(val: boolean) {
+    setWithOpponent(val);
+    if (val !== ex.withOpponent) onFieldChange(ex.id, { withOpponent: val });
+  }
+
+  return (
+    <div
+      className={`rounded-lg border border-border/60 bg-background p-3 space-y-3 ${ex.completed ? "opacity-60" : ""}`}
+    >
+      {/* Header: nombre + completado + eliminar */}
+      <div className="flex items-start gap-2">
+        <button
+          type="button"
+          onClick={() => onToggleCompleted(setId, ex.id, ex.completed)}
+          className="mt-0.5 shrink-0"
+          aria-label={ex.completed ? "Marcar incompleto" : "Marcar completado"}
+        >
+          <CheckCircle2
+            className={`h-4 w-4 ${ex.completed ? "text-green-400" : "text-muted-foreground/40"}`}
+          />
+        </button>
+        <div className="flex-1 min-w-0">
+          <p
+            className={`text-sm font-medium ${ex.completed ? "line-through" : ""}`}
+          >
+            {ex.name}
+            {ex.subtype && (
+              <span className="ml-1 text-xs font-normal text-muted-foreground">
+                . {ex.subtype}
+              </span>
+            )}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => onDelete(setId, ex.id)}
+          className="shrink-0 text-muted-foreground/40 hover:text-destructive"
+          aria-label="Eliminar ejercicio"
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+        </button>
+      </div>
+
+      {/* Campos editables */}
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <label className="flex flex-col gap-1">
+          <span className="text-[11px] font-medium text-muted-foreground">
+            Repeticiones
+          </span>
+          <input
+            type="number"
+            min={1}
+            max={999}
+            value={reps}
+            placeholder="-"
+            onChange={(e) => setReps(e.target.value)}
+            onBlur={commitReps}
+            className="h-8 rounded-lg border border-input bg-card px-2 text-sm tabular-nums focus-visible:outline-2 focus-visible:outline-primary"
+            aria-label="Repeticiones"
+          />
+        </label>
+
+        <label className="flex flex-col gap-1">
+          <span className="text-[11px] font-medium text-muted-foreground">
+            Carga (kg)
+          </span>
+          <input
+            type="number"
+            min={0}
+            max={999}
+            step={0.5}
+            value={loadKg}
+            placeholder="-"
+            onChange={(e) => setLoadKg(e.target.value)}
+            onBlur={commitLoad}
+            className="h-8 rounded-lg border border-input bg-card px-2 text-sm tabular-nums focus-visible:outline-2 focus-visible:outline-primary"
+            aria-label="Carga en kilogramos"
+          />
+        </label>
+
+        <label className="flex flex-col gap-1">
+          <span className="text-[11px] font-medium text-muted-foreground">
+            % 1RM
+          </span>
+          <input
+            type="number"
+            min={1}
+            max={100}
+            step={1}
+            value={pct1rm}
+            placeholder="-"
+            onChange={(e) => setPct1rm(e.target.value)}
+            onBlur={commitPct}
+            className="h-8 rounded-lg border border-input bg-card px-2 text-sm tabular-nums focus-visible:outline-2 focus-visible:outline-primary"
+            aria-label="Porcentaje de 1RM"
+          />
+        </label>
+
+        <label className="flex flex-col gap-1">
+          <span className="text-[11px] font-medium text-muted-foreground">
+            Complejidad cognitiva
+          </span>
+          <select
+            value={complexity}
+            onChange={(e) =>
+              commitComplexity(e.target.value as "low" | "medium" | "high")
+            }
+            className="h-8 rounded-lg border border-input bg-card px-2 text-xs focus-visible:outline-2 focus-visible:outline-primary"
+            aria-label="Complejidad cognitiva"
+          >
+            <option value="low">Baja</option>
+            <option value="medium">Media</option>
+            <option value="high">Alta</option>
+          </select>
+        </label>
+      </div>
+
+      {/* Con oponente */}
+      <label className="flex items-center gap-2 text-xs text-muted-foreground">
+        <input
+          type="checkbox"
+          checked={withOpponent}
+          onChange={(e) => commitOpponent(e.target.checked)}
+          className="h-3.5 w-3.5 rounded accent-primary"
+          aria-label="Incluye oponente"
+        />
+        Con oponente / estimulo variable
+      </label>
+    </div>
+  );
+}
+
+// --- BlockMinutesInput --------------------------------------------------------
+// Controlled input for block duration - avoids defaultValue stale init.
+
+interface BlockMinutesInputProps {
+  block: EfcBlock;
+  sessionId: string;
+  onUpdate: (sessionId: string, blockId: string, minutes: number) => void;
+}
+
+function BlockMinutesInput({
+  block,
+  sessionId,
+  onUpdate,
+}: BlockMinutesInputProps) {
+  const [value, setValue] = useState<string>(String(block.minutesBlock));
+
+  return (
+    <label
+      className="flex items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-1.5 text-xs font-medium"
+      onClick={(e) => e.stopPropagation()}
+    >
+      <span className="text-muted-foreground">Duracion del bloque</span>
+      <input
+        type="number"
+        min={0}
+        max={480}
+        step={5}
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        onBlur={() => {
+          const val = Math.max(0, Math.min(480, Number(value) || 0));
+          setValue(String(val));
+          if (val !== block.minutesBlock) onUpdate(sessionId, block.id, val);
+        }}
+        onClick={(e) => e.stopPropagation()}
+        className="h-9 w-16 rounded-md border border-primary/40 bg-background px-2 text-center text-sm font-bold tabular-nums focus-visible:outline-2 focus-visible:outline-primary"
+        aria-label="Duracion del bloque en minutos"
+      />
+      <span className="text-muted-foreground">minutos</span>
+    </label>
+  );
+}
+
+// --- SetParamsRow --------------------------------------------------------------
+// MIN:SEG dual-input cards for work/rest - matches the timer UI style.
+
+interface SetParamsRowProps {
+  set: EfcSet;
+  blockId: string;
+  onUpdate: (
+    blockId: string,
+    setId: string,
+    patch: {
+      workSeconds?: number | null;
+      restSeconds?: number | null;
+      rirTarget?: number | null;
+    },
+  ) => void;
+}
+
+/** Splits total seconds into { min, sec }. */
+function splitSeconds(total: number | null): { min: number; sec: number } {
+  if (total === null || total === 0) return { min: 0, sec: 0 };
+  return { min: Math.floor(total / 60), sec: total % 60 };
+}
+
+/** Clamp a number between min and max. */
+function clamp(v: number, lo: number, hi: number) {
+  return Math.max(lo, Math.min(hi, v));
+}
+
+interface TimeCardProps {
+  label: string;
+  icon: ReactNode;
+  accentClass: string; // border + text colour token
+  min: number;
+  sec: number;
+  onChangeMin: (v: number) => void;
+  onChangeSec: (v: number) => void;
+  onCommit: () => void;
+}
+
+function TimeCard({
+  label,
+  icon,
+  accentClass,
+  min,
+  sec,
+  onChangeMin,
+  onChangeSec,
+  onCommit,
+}: TimeCardProps) {
+  return (
+    <div
+      className={`flex flex-col gap-3 rounded-l border ${accentClass} bg-card px-4 py-3`}
+      onClick={(e) => e.stopPropagation()}
+    >
+      {/* Header */}
+      <div
+        className={`flex items-center justify-center gap-1.5 text-xs font-bold uppercase tracking-widest ${accentClass.split(" ").find((c) => c.startsWith("text-"))}`}
+      >
+        {icon}
+        {label}
+      </div>
+
+      {/* MIN : SEG */}
+      <div className="flex items-center justify-center gap-2">
+        {/* Minutes */}
+        <div className="flex flex-col items-center gap-1">
+          <span className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
+            Min
+          </span>
+          <input
+            type="number"
+            min={0}
+            max={119}
+            value={min}
+            onChange={(e) =>
+              onChangeMin(clamp(Number(e.target.value) || 0, 0, 119))
+            }
+            onBlur={onCommit}
+            className={`h-14 w-16 rounded-xl border ${accentClass} bg-background text-center text-2xl font-bold tabular-nums focus-visible:outline-2 focus-visible:outline-current`}
+            aria-label={`Minutos de ${label}`}
+          />
+        </div>
+
+        <span className="mt-5 text-xl font-bold text-muted-foreground">:</span>
+
+        {/* Seconds */}
+        <div className="flex flex-col items-center gap-1">
+          <span className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
+            Seg
+          </span>
+          <input
+            type="number"
+            min={0}
+            max={59}
+            value={sec}
+            onChange={(e) =>
+              onChangeSec(clamp(Number(e.target.value) || 0, 0, 59))
+            }
+            onBlur={onCommit}
+            className={`h-14 w-16 rounded-xl border ${accentClass} bg-background text-center text-2xl font-bold tabular-nums focus-visible:outline-2 focus-visible:outline-current`}
+            aria-label={`Segundos de ${label}`}
+          />
+        </div>
+      </div>
+
+      {/* Total en segundos - referencia */}
+      <p className="text-center text-[10px] text-muted-foreground tabular-nums">
+        {min * 60 + sec} seg. en total
+      </p>
+    </div>
+  );
+}
+
+function SetParamsRow({ set, blockId, onUpdate }: SetParamsRowProps) {
+  const workInit = splitSeconds(set.workSeconds);
+  const restInit = splitSeconds(set.restSeconds);
+
+  const [workMin, setWorkMin] = useState(workInit.min);
+  const [workSec, setWorkSec] = useState(workInit.sec);
+  const [restMin, setRestMin] = useState(restInit.min);
+  const [restSec, setRestSec] = useState(restInit.sec);
+  const [rir, setRir] = useState<string>(
+    set.rirTarget !== null ? String(set.rirTarget) : "",
+  );
+
+  function commitWork() {
+    const total = workMin * 60 + workSec;
+    if (total !== set.workSeconds)
+      onUpdate(blockId, set.id, { workSeconds: total > 0 ? total : null });
+  }
+
+  function commitRest() {
+    const total = restMin * 60 + restSec;
+    if (total !== set.restSeconds)
+      onUpdate(blockId, set.id, { restSeconds: total > 0 ? total : null });
+  }
+
+  function commitRir() {
+    const val = rir !== "" ? Number(rir) : null;
+    if (val !== set.rirTarget) onUpdate(blockId, set.id, { rirTarget: val });
+  }
+
+  return (
+    <div className="space-y-3" onClick={(e) => e.stopPropagation()}>
+      {/* Tiempo de trabajo y descanso - tarjetas estilo temporizador */}
+      <div className="grid grid-cols-2 gap-3">
+        <TimeCard
+          label="Trabajo"
+          icon={<span aria-hidden="true">[workout]</span>}
+          accentClass="border-blue-500/40 text-blue-300"
+          min={workMin}
+          sec={workSec}
+          onChangeMin={setWorkMin}
+          onChangeSec={setWorkSec}
+          onCommit={commitWork}
+        />
+        <TimeCard
+          label="Descanso"
+          icon={<span aria-hidden="true">[rest]</span>}
+          accentClass="border-amber-500/40 text-amber-300"
+          min={restMin}
+          sec={restSec}
+          onChangeMin={setRestMin}
+          onChangeSec={setRestSec}
+          onCommit={commitRest}
+        />
+      </div>
+
+      {/* Repeticiones en reserva */}
+      <label className="flex items-center gap-3">
+        <span className="text-xs font-medium text-muted-foreground">
+          Repeticiones en reserva (RIR)
+        </span>
+        <input
+          type="number"
+          min={0}
+          max={10}
+          step={1}
+          value={rir}
+          placeholder="-"
+          onChange={(e) => setRir(e.target.value)}
+          onBlur={commitRir}
+          className="h-9 w-20 rounded-lg border border-input bg-background px-3 text-sm tabular-nums focus-visible:outline-2 focus-visible:outline-primary"
+          aria-label="Repeticiones en reserva (RIR)"
+        />
+      </label>
+    </div>
+  );
+}
+
+// --- Main component ------------------------------------------------------------
 
 export function SessionBuilderClient({
   microcycle,
@@ -174,11 +612,19 @@ export function SessionBuilderClient({
   macrocycleStartDate,
   mesocycleWeekStart,
   mesocycleWeekEnd,
+  mesocyclePeriod,
+  plannedMinutesPerSession,
+  initialBlocks,
+  initialSets,
+  initialExercises,
+  initialLoadedSessions,
 }: Props) {
   const [sessions, setSessions] = useState<EfcSession[]>(existingSessions);
-  const [blocks, setBlocks] = useState<Record<string, EfcBlock[]>>({});
-  const [sets, setSets] = useState<Record<string, EfcSet[]>>({});
-  const [exercises, setExercises] = useState<Record<string, EfcExercise[]>>({});
+  const [blocks, setBlocks] =
+    useState<Record<string, EfcBlock[]>>(initialBlocks);
+  const [sets, setSets] = useState<Record<string, EfcSet[]>>(initialSets);
+  const [exercises, setExercises] =
+    useState<Record<string, EfcExercise[]>>(initialExercises);
 
   // Expanded state
   const [expandedSessions, setExpandedSessions] = useState<Set<string>>(
@@ -188,11 +634,13 @@ export function SessionBuilderClient({
   const [expandedSets, setExpandedSets] = useState<Set<string>>(new Set());
 
   // Track which sessions have already had their hierarchy loaded from the DB
-  const [loadedSessions, setLoadedSessions] = useState<Set<string>>(new Set());
+  const [loadedSessions, setLoadedSessions] = useState<Set<string>>(
+    new Set(initialLoadedSessions),
+  );
 
   async function handleExpandSession(sessionId: string, isExpanded: boolean) {
     if (isExpanded) {
-      // Collapsing — just update expanded state
+      // Collapsing - just update expanded state
       setExpandedSessions((prev) => {
         const next = new Set(prev);
         next.delete(sessionId);
@@ -201,7 +649,7 @@ export function SessionBuilderClient({
       return;
     }
 
-    // Expanding — load hierarchy from DB if not done yet
+    // Expanding - load hierarchy from DB if not done yet
     setExpandedSessions((prev) => new Set(prev).add(sessionId));
 
     if (!loadedSessions.has(sessionId)) {
@@ -224,7 +672,7 @@ export function SessionBuilderClient({
       )
     : null;
 
-  // New session form — only date + intensity (dayOfWeek derived from date)
+  // New session form - only date + intensity (dayOfWeek derived from date)
   const [newDate, setNewDate] = useState(dateRange?.defaultDate ?? "");
   const [newIntensity, setNewIntensity] = useState<SessionIntensity>("medium");
   const [isPending, startTransition] = useTransition();
@@ -239,11 +687,8 @@ export function SessionBuilderClient({
   const [newBlockCategory, setNewBlockCategory] = useState<
     Record<string, BlockCategory>
   >({});
-  const [newBlockPhase, setNewBlockPhase] = useState<Record<string, EfcPeriod>>(
-    {},
-  );
 
-  // ── Session CRUD ─────────────────────────────────────────────────────────────
+  // -- Session CRUD -------------------------------------------------------------
 
   function handleCreateSession() {
     if (!newDate) return;
@@ -267,7 +712,7 @@ export function SessionBuilderClient({
         setSessions((prev) =>
           [...prev, res.session].sort((a, b) => a.date.localeCompare(b.date)),
         );
-        setMsg({ ok: true, text: "Sesión creada" });
+        setMsg({ ok: true, text: "Sesion creada" });
         // Reset date to next available day
         setNewDate("");
       } else {
@@ -307,13 +752,13 @@ export function SessionBuilderClient({
       setSessions((prev) => prev.filter((s) => s.id !== sessionId));
   }
 
-  // ── Block CRUD ───────────────────────────────────────────────────────────────
+  // -- Block CRUD ---------------------------------------------------------------
 
   async function handleAddBlock(sessionId: string, blockCount: number) {
     const fd = new FormData();
     fd.set("sessionId", sessionId);
     fd.set("category", newBlockCategory[sessionId] ?? "condicional");
-    fd.set("efcPhaseFocus", newBlockPhase[sessionId] ?? "E");
+    fd.set("efcPhaseFocus", mesocyclePeriod);
     fd.set("order", String(blockCount + 1));
     const res = await saveBlockAction(fd);
     if (res.success) {
@@ -322,7 +767,7 @@ export function SessionBuilderClient({
         sessionId,
         category: (newBlockCategory[sessionId] ??
           "condicional") as BlockCategory,
-        efcPhaseFocus: (newBlockPhase[sessionId] ?? "E") as EfcPeriod,
+        efcPhaseFocus: mesocyclePeriod,
         order: blockCount + 1,
         minutesBlock: 0,
         createdAt: new Date().toISOString(),
@@ -394,25 +839,7 @@ export function SessionBuilderClient({
       rpeReal?: number | null;
     },
   ) {
-    const fd = new FormData();
-    if (patch.workSeconds !== undefined)
-      fd.set(
-        "workSeconds",
-        patch.workSeconds === null ? "" : String(patch.workSeconds),
-      );
-    if (patch.restSeconds !== undefined)
-      fd.set(
-        "restSeconds",
-        patch.restSeconds === null ? "" : String(patch.restSeconds),
-      );
-    if (patch.rirTarget !== undefined)
-      fd.set(
-        "rirTarget",
-        patch.rirTarget === null ? "" : String(patch.rirTarget),
-      );
-    if (patch.rpeReal !== undefined)
-      fd.set("rpeReal", patch.rpeReal === null ? "" : String(patch.rpeReal));
-    const res = await updateSetAction(setId, fd);
+    const res = await updateSetAction(setId, patch);
     if (res.success) {
       setSets((prev) => ({
         ...prev,
@@ -423,7 +850,7 @@ export function SessionBuilderClient({
     }
   }
 
-  // ── Set CRUD ─────────────────────────────────────────────────────────────────
+  // -- Set CRUD -----------------------------------------------------------------
 
   async function handleAddSet(blockId: string, setCount: number) {
     const fd = new FormData();
@@ -460,7 +887,7 @@ export function SessionBuilderClient({
     }
   }
 
-  // ── Exercise CRUD ────────────────────────────────────────────────────────────
+  // -- Exercise CRUD ------------------------------------------------------------
 
   async function handleAddExercise(
     setId: string,
@@ -523,7 +950,30 @@ export function SessionBuilderClient({
     }
   }
 
-  // ─── Render ──────────────────────────────────────────────────────────────────
+  async function handleUpdateExerciseFields(
+    exId: string,
+    patch: {
+      reps?: number | null;
+      loadKg?: number | null;
+      percentage1rm?: number | null;
+      cognitiveComplexity?: "low" | "medium" | "high";
+      withOpponent?: boolean;
+    },
+  ) {
+    const res = await updateExerciseFieldsAction(exId, patch);
+    if (res.success) {
+      // Update the exercise in every set that might contain it
+      setExercises((prev) => {
+        const next = { ...prev };
+        for (const setId of Object.keys(next)) {
+          next[setId] = next[setId].map((e) =>
+            e.id === exId ? { ...e, ...patch } : e,
+          );
+        }
+        return next;
+      });
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -532,12 +982,12 @@ export function SessionBuilderClient({
         <h2 className="mb-4 text-sm font-semibold">Nueva sesión</h2>
         <div className="flex flex-wrap items-end gap-3">
           {/* Fecha */}
-          <div className="grid min-w-[160px] flex-1 gap-1.5 text-sm">
+          <div className="grid min-w-40 flex-1 gap-1.5 text-sm">
             <span className="text-xs font-medium text-muted-foreground">
               Fecha
               {dateRange && (
                 <span className="ml-1 font-normal text-muted-foreground/60">
-                  ({dateRange.min} → {dateRange.max})
+                  ({dateRange.min} {"->"} {dateRange.max})
                 </span>
               )}
             </span>
@@ -552,7 +1002,7 @@ export function SessionBuilderClient({
           </div>
 
           {/* Intensidad */}
-          <div className="grid min-w-[160px] flex-1 gap-1.5 text-sm">
+          <div className="grid min-w-40 flex-1 gap-1.5 text-sm">
             <span className="text-xs font-medium text-muted-foreground">
               Intensidad objetivo
             </span>
@@ -571,7 +1021,7 @@ export function SessionBuilderClient({
             </select>
           </div>
 
-          {/* Botón */}
+          {/* Boton */}
           <button
             type="button"
             onClick={handleCreateSession}
@@ -584,11 +1034,11 @@ export function SessionBuilderClient({
             className="inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-5 text-sm font-semibold text-primary-foreground disabled:opacity-45 whitespace-nowrap"
           >
             <Plus className="h-4 w-4" />
-            Crear sesión
+            Crear sesion
           </button>
         </div>
 
-        {/* Feedback row — día derivado, error o confirmación */}
+        {/* Feedback row - dia derivado, error o confirmacion */}
         {newDate &&
           (() => {
             const dow = dayOfWeekFromDate(newDate);
@@ -601,8 +1051,8 @@ export function SessionBuilderClient({
                 role={inRange ? undefined : "alert"}
               >
                 {inRange
-                  ? `${dayLabel(dow)} · dentro del rango del mesociclo`
-                  : `Fecha fuera del rango del mesociclo (${dateRange!.min} → ${dateRange!.max})`}
+                  ? `${dayLabel(dow)} - dentro del rango del mesociclo`
+                  : `Fecha fuera del rango del mesociclo (${dateRange!.min} - ${dateRange!.max})`}
               </p>
             );
           })()}
@@ -616,7 +1066,7 @@ export function SessionBuilderClient({
         )}
       </section>
 
-      {/* ── Sessions list ─────────────────────────────────────────────────── */}
+      {/* -- Sessions list --------------------------------------------------- */}
       {sessions.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           No hay sesiones para este microciclo.
@@ -658,17 +1108,60 @@ export function SessionBuilderClient({
                     )}
                     <div>
                       <p className="text-sm font-semibold">
-                        {sessionDayLabel} — {session.date}
+                        {sessionDayLabel} - {session.date}
                         <span className="ml-2 text-xs font-normal text-muted-foreground">
                           {SESSION_INTENSITY_LABELS[session.intensityTarget]}
                         </span>
                       </p>
                       <p className="text-xs text-muted-foreground">
                         {session.plannedMinutes} min planificados
+                        {plannedMinutesPerSession !== null &&
+                          (() => {
+                            const target = plannedMinutesPerSession;
+                            const current = session.plannedMinutes;
+                            const diff = target - current;
+                            if (current === 0) {
+                              return (
+                                <span className="ml-2 text-muted-foreground/60">
+                                  . Meta de sesion:{" "}
+                                  <span className="font-medium text-foreground">
+                                    {target} min
+                                  </span>
+                                </span>
+                              );
+                            }
+                            if (diff === 0) {
+                              return (
+                                <span className="ml-2 text-green-400 font-medium">
+                                  . v Sesion completa ({target} min)
+                                </span>
+                              );
+                            }
+                            if (diff > 0) {
+                              return (
+                                <span className="ml-2 text-amber-400">
+                                  . Faltan{" "}
+                                  <span className="font-medium">
+                                    {diff} min
+                                  </span>{" "}
+                                  de {target} min planificados en el macrociclo
+                                </span>
+                              );
+                            }
+                            return (
+                              <span className="ml-2 text-red-400">
+                                . Excede la meta en{" "}
+                                <span className="font-medium">
+                                  {Math.abs(diff)} min
+                                </span>{" "}
+                                ({target} min planificados en el macrociclo)
+                              </span>
+                            );
+                          })()}
                         {session.realMinutes !== null && (
                           <>
                             {" "}
-                            · {session.realMinutes} min reales
+                            . {session.realMinutes} min reales
                             {compliance !== null && (
                               <span
                                 className={
@@ -685,7 +1178,7 @@ export function SessionBuilderClient({
                         )}
                         {session.srpe !== null && (
                           <span className="ml-2">
-                            · sRPE: {session.srpe} UA
+                            . sRPE: {session.srpe} UA
                           </span>
                         )}
                       </p>
@@ -704,7 +1197,7 @@ export function SessionBuilderClient({
                       className="inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:bg-muted"
                     >
                       <Clock className="h-3.5 w-3.5" />
-                      Cerrar sesión
+                      Cerrar sesion
                     </button>
                   )}
                   {session.realMinutes !== null && (
@@ -714,7 +1207,7 @@ export function SessionBuilderClient({
                     type="button"
                     onClick={() => handleDeleteSession(session.id)}
                     className="text-muted-foreground/50 hover:text-destructive"
-                    aria-label="Eliminar sesión"
+                    aria-label="Eliminar sesion"
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
@@ -738,7 +1231,7 @@ export function SessionBuilderClient({
                     </label>
                     <label className="grid gap-1 text-xs">
                       <span className="text-muted-foreground">
-                        RPE sesión (1–10)
+                        RPE sesion (1-10)
                       </span>
                       <input
                         type="number"
@@ -757,7 +1250,7 @@ export function SessionBuilderClient({
                           Number(realMinutes),
                           Number(sessionRpeClose),
                         )}{" "}
-                        UA · Delta:{" "}
+                        UA . Delta:{" "}
                         {computeVolumeDelta(
                           Number(realMinutes),
                           session.plannedMinutes,
@@ -798,22 +1291,19 @@ export function SessionBuilderClient({
                           </option>
                         ))}
                       </select>
-                      <select
-                        value={newBlockPhase[session.id] ?? "E"}
-                        onChange={(e) =>
-                          setNewBlockPhase((prev) => ({
-                            ...prev,
-                            [session.id]: e.target.value as EfcPeriod,
-                          }))
-                        }
-                        className="h-8 rounded border border-input bg-background px-2 text-xs"
+                      {/* Etapa fijada por el mesociclo - solo informativa */}
+                      <span
+                        className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold ${
+                          mesocyclePeriod === "E"
+                            ? "border-blue-500/40 bg-blue-500/20 text-blue-300"
+                            : mesocyclePeriod === "F"
+                              ? "border-green-500/40 bg-green-500/20 text-green-300"
+                              : "border-amber-500/40 bg-amber-500/20 text-amber-300"
+                        }`}
+                        title="Etapa del mesociclo activo - no modificable"
                       >
-                        {(["E", "F", "C"] as const).map((p) => (
-                          <option key={p} value={p}>
-                            Etapa {p}
-                          </option>
-                        ))}
-                      </select>
+                        Etapa {mesocyclePeriod}
+                      </span>
                       <button
                         type="button"
                         onClick={() =>
@@ -862,41 +1352,12 @@ export function SessionBuilderClient({
                               </span>
                             </button>
 
-                            {/* Duración del bloque — campo destacado */}
-                            <label
-                              className="flex items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-1.5 text-xs font-medium"
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              <span className="text-muted-foreground">
-                                Duración del bloque
-                              </span>
-                              <input
-                                type="number"
-                                min={0}
-                                max={480}
-                                step={5}
-                                defaultValue={block.minutesBlock}
-                                onBlur={(e) => {
-                                  const val = Math.max(
-                                    0,
-                                    Math.min(480, Number(e.target.value) || 0),
-                                  );
-                                  if (val !== block.minutesBlock) {
-                                    handleUpdateBlockMinutes(
-                                      session.id,
-                                      block.id,
-                                      val,
-                                    );
-                                  }
-                                }}
-                                onClick={(e) => e.stopPropagation()}
-                                className="h-9 w-16 rounded-md border border-primary/40 bg-background px-2 text-center text-sm font-bold tabular-nums focus-visible:outline-2 focus-visible:outline-primary"
-                                aria-label="Duración del bloque en minutos"
-                              />
-                              <span className="text-muted-foreground">
-                                minutos
-                              </span>
-                            </label>
+                            {/* Duracion del bloque - campo destacado */}
+                            <BlockMinutesInput
+                              block={block}
+                              sessionId={session.id}
+                              onUpdate={handleUpdateBlockMinutes}
+                            />
 
                             <button
                               type="button"
@@ -913,6 +1374,95 @@ export function SessionBuilderClient({
                           {/* Sets */}
                           {isBlockExpanded && (
                             <div className="border-t border-border px-4 py-4 space-y-4">
+                              {/* -- Tiempo definido vs duracion del bloque -- */}
+                              {(() => {
+                                const blockMinutesTarget = block.minutesBlock;
+                                const definedSeconds = blockSets.reduce(
+                                  (sum, s) =>
+                                    sum +
+                                    (s.workSeconds ?? 0) +
+                                    (s.restSeconds ?? 0),
+                                  0,
+                                );
+                                const definedMinutes = definedSeconds / 60;
+                                const diffSeconds =
+                                  blockMinutesTarget * 60 - definedSeconds;
+                                const absDiff = Math.abs(diffSeconds);
+                                const diffMin = Math.floor(absDiff / 60);
+                                const diffSec = absDiff % 60;
+
+                                const diffLabel =
+                                  diffMin > 0 && diffSec > 0
+                                    ? `${diffMin} min ${diffSec} seg`
+                                    : diffMin > 0
+                                      ? `${diffMin} min`
+                                      : `${diffSec} seg`;
+
+                                if (blockMinutesTarget === 0) return null;
+
+                                if (diffSeconds === 0) {
+                                  return (
+                                    <div className="flex items-center gap-2 rounded-lg border border-green-500/30 bg-green-500/10 px-3 py-2 text-xs text-green-400">
+                                      <CheckCircle2
+                                        className="h-3.5 w-3.5 shrink-0"
+                                        aria-hidden="true"
+                                      />
+                                      Las series cubren exactamente la duracion
+                                      del bloque ({blockMinutesTarget} min).
+                                    </div>
+                                  );
+                                }
+
+                                if (diffSeconds > 0) {
+                                  return (
+                                    <div className="flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
+                                      <Clock
+                                        className="h-3.5 w-3.5 shrink-0"
+                                        aria-hidden="true"
+                                      />
+                                      <span>
+                                        Faltan{" "}
+                                        <strong className="text-amber-200">
+                                          {diffLabel}
+                                        </strong>{" "}
+                                        por definir en las series para completar
+                                        los{" "}
+                                        <strong className="text-amber-200">
+                                          {blockMinutesTarget} min
+                                        </strong>{" "}
+                                        del bloque.{" "}
+                                        <span className="text-amber-400/70">
+                                          (Definido:{" "}
+                                          {Math.floor(definedMinutes)}:
+                                          {String(definedSeconds % 60).padStart(
+                                            2,
+                                            "0",
+                                          )}{" "}
+                                          min)
+                                        </span>
+                                      </span>
+                                    </div>
+                                  );
+                                }
+
+                                return (
+                                  <div className="flex items-center gap-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-400">
+                                    <AlertTriangle
+                                      className="h-3.5 w-3.5 shrink-0"
+                                      aria-hidden="true"
+                                    />
+                                    <span>
+                                      Las series exceden la duracion del bloque
+                                      en{" "}
+                                      <strong className="text-red-300">
+                                        {diffLabel}
+                                      </strong>
+                                      . Ajusta los tiempos o aumenta la duracion
+                                      del bloque ({blockMinutesTarget} min).
+                                    </span>
+                                  </div>
+                                );
+                              })()}
                               {blockSets.map((set) => {
                                 const isSetExpanded = expandedSets.has(set.id);
                                 const setExercises = exercises[set.id] ?? [];
@@ -925,232 +1475,103 @@ export function SessionBuilderClient({
                                     key={set.id}
                                     className="rounded-lg border border-border/80 bg-card"
                                   >
-                                    {/* Set header — siempre visible, con parámetros */}
+                                    {/* Set header - siempre visible, con parametros */}
                                     <div className="px-4 py-4">
-                                      {/* Fila: título serie + eliminar */}
+                                      {/* Fila: titulo serie + boton ejercicios + eliminar */}
                                       <div className="flex items-center justify-between gap-3 mb-4">
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            setExpandedSets((prev) => {
-                                              const next = new Set(prev);
-                                              isSetExpanded
-                                                ? next.delete(set.id)
-                                                : next.add(set.id);
-                                              return next;
-                                            })
-                                          }
-                                          className="flex items-center gap-2 text-left"
-                                        >
-                                          {isSetExpanded ? (
-                                            <ChevronUp className="h-3.5 w-3.5 text-muted-foreground" />
-                                          ) : (
-                                            <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
-                                          )}
-                                          <span className="text-sm font-semibold">
-                                            Serie {set.setNumber}
-                                          </span>
+                                        <span className="text-sm font-semibold">
+                                          Serie {set.setNumber}
                                           {density.formatted && (
-                                            <span className="text-xs text-muted-foreground">
-                                              — densidad {density.formatted}
+                                            <span className="ml-2 text-xs font-normal text-muted-foreground">
+                                              - densidad {density.formatted}
                                             </span>
                                           )}
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            handleDeleteSet(block.id, set.id)
-                                          }
-                                          className="shrink-0 text-muted-foreground/50 hover:text-destructive"
-                                          aria-label="Eliminar serie"
-                                        >
-                                          <Trash2 className="h-3.5 w-3.5" />
-                                        </button>
+                                        </span>
+                                        <div className="flex items-center gap-2">
+                                          {/* Boton explicito para ejercicios */}
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setExpandedSets((prev) => {
+                                                const next = new Set(prev);
+                                                isSetExpanded
+                                                  ? next.delete(set.id)
+                                                  : next.add(set.id);
+                                                return next;
+                                              })
+                                            }
+                                            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+                                              isSetExpanded
+                                                ? "border-primary/40 bg-primary/10 text-primary"
+                                                : "border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground"
+                                            }`}
+                                            aria-label={
+                                              isSetExpanded
+                                                ? `Ocultar ejercicios de serie ${set.setNumber}`
+                                                : `Ver y editar ejercicios de serie ${set.setNumber}`
+                                            }
+                                          >
+                                            {isSetExpanded ? (
+                                              <ChevronUp
+                                                className="h-3 w-3"
+                                                aria-hidden="true"
+                                              />
+                                            ) : (
+                                              <ChevronDown
+                                                className="h-3 w-3"
+                                                aria-hidden="true"
+                                              />
+                                            )}
+                                            {isSetExpanded
+                                              ? "Ocultar ejercicios"
+                                              : `Ejercicios${setExercises.length > 0 ? ` (${setExercises.length})` : ""}`}
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              handleDeleteSet(block.id, set.id)
+                                            }
+                                            className="shrink-0 text-muted-foreground/50 hover:text-destructive"
+                                            aria-label="Eliminar serie"
+                                          >
+                                            <Trash2 className="h-3.5 w-3.5" />
+                                          </button>
+                                        </div>
                                       </div>
 
-                                      {/* Parámetros de la serie: label arriba, input abajo */}
-                                      <div
-                                        className="grid grid-cols-3 gap-4"
-                                        onClick={(e) => e.stopPropagation()}
-                                      >
-                                        {/* Tiempo de trabajo */}
-                                        <label className="flex flex-col gap-1.5">
-                                          <span className="text-xs font-medium text-muted-foreground">
-                                            Tiempo de trabajo
-                                          </span>
-                                          <div className="flex items-center gap-1.5">
-                                            <input
-                                              type="number"
-                                              min={0}
-                                              max={7200}
-                                              step={5}
-                                              defaultValue={
-                                                set.workSeconds ?? ""
-                                              }
-                                              placeholder="0"
-                                              onBlur={(e) => {
-                                                const val = e.target.value
-                                                  ? Number(e.target.value)
-                                                  : null;
-                                                if (val !== set.workSeconds)
-                                                  handleUpdateSet(
-                                                    block.id,
-                                                    set.id,
-                                                    { workSeconds: val },
-                                                  );
-                                              }}
-                                              className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm font-bold tabular-nums focus-visible:outline-2 focus-visible:outline-primary"
-                                              aria-label="Segundos de trabajo"
-                                            />
-                                            <span className="shrink-0 text-xs text-muted-foreground">
-                                              seg.
-                                            </span>
-                                          </div>
-                                        </label>
+                                      {/* Parametros de la serie: label arriba, input abajo */}
+                                      <SetParamsRow
+                                        set={set}
+                                        blockId={block.id}
+                                        onUpdate={handleUpdateSet}
+                                      />
 
-                                        {/* Tiempo de descanso */}
-                                        <label className="flex flex-col gap-1.5">
-                                          <span className="text-xs font-medium text-muted-foreground">
-                                            Tiempo de descanso
-                                          </span>
-                                          <div className="flex items-center gap-1.5">
-                                            <input
-                                              type="number"
-                                              min={0}
-                                              max={7200}
-                                              step={5}
-                                              defaultValue={
-                                                set.restSeconds ?? ""
-                                              }
-                                              placeholder="0"
-                                              onBlur={(e) => {
-                                                const val = e.target.value
-                                                  ? Number(e.target.value)
-                                                  : null;
-                                                if (val !== set.restSeconds)
-                                                  handleUpdateSet(
-                                                    block.id,
-                                                    set.id,
-                                                    { restSeconds: val },
-                                                  );
-                                              }}
-                                              className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm tabular-nums focus-visible:outline-2 focus-visible:outline-primary"
-                                              aria-label="Segundos de descanso"
-                                            />
-                                            <span className="shrink-0 text-xs text-muted-foreground">
-                                              seg.
-                                            </span>
-                                          </div>
-                                        </label>
-
-                                        {/* Repeticiones en reserva (RIR) */}
-                                        <label className="flex flex-col gap-1.5">
-                                          <span className="text-xs font-medium text-muted-foreground">
-                                            Repeticiones en reserva (RIR)
-                                          </span>
-                                          <input
-                                            type="number"
-                                            min={0}
-                                            max={10}
-                                            step={1}
-                                            defaultValue={set.rirTarget ?? ""}
-                                            placeholder="—"
-                                            onBlur={(e) => {
-                                              const val = e.target.value
-                                                ? Number(e.target.value)
-                                                : null;
-                                              if (val !== set.rirTarget)
-                                                handleUpdateSet(
-                                                  block.id,
-                                                  set.id,
-                                                  { rirTarget: val },
-                                                );
-                                            }}
-                                            className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm tabular-nums focus-visible:outline-2 focus-visible:outline-primary"
-                                            aria-label="Repeticiones en reserva (RIR)"
-                                          />
-                                        </label>
-                                      </div>
-
-                                      {/* RPE registrado tras la sesión */}
+                                      {/* RPE registrado tras la sesion */}
                                       {set.rpeReal !== null && (
                                         <p className="mt-3 text-xs text-amber-400">
-                                          RPE registrado: {set.rpeReal} — RIR
+                                          RPE registrado: {set.rpeReal} - RIR
                                           aproximado: ~
                                           {computeRirFromRpe(set.rpeReal)}
                                         </p>
                                       )}
                                     </div>
 
-                                    {/* Set detail — ejercicios */}
+                                    {/* Set detail - ejercicios */}
                                     {isSetExpanded && (
                                       <div className="border-t border-border/60 px-4 py-4 space-y-3">
                                         {setExercises.map((ex) => (
-                                          <div
+                                          <ExerciseRow
                                             key={ex.id}
-                                            className={`flex items-start gap-2 rounded border border-border/60 p-2 ${ex.completed ? "opacity-60" : ""}`}
-                                          >
-                                            <button
-                                              type="button"
-                                              onClick={() =>
-                                                handleToggleCompleted(
-                                                  set.id,
-                                                  ex.id,
-                                                  ex.completed,
-                                                )
-                                              }
-                                              className="mt-0.5 shrink-0"
-                                              aria-label={
-                                                ex.completed
-                                                  ? "Marcar incompleto"
-                                                  : "Marcar completado"
-                                              }
-                                            >
-                                              <CheckCircle2
-                                                className={`h-4 w-4 ${ex.completed ? "text-green-400" : "text-muted-foreground/40"}`}
-                                              />
-                                            </button>
-                                            <div className="flex-1 text-xs">
-                                              <p
-                                                className={`font-medium ${ex.completed ? "line-through" : ""}`}
-                                              >
-                                                {ex.name}
-                                                {ex.subtype && (
-                                                  <span className="ml-1 font-normal text-muted-foreground">
-                                                    · {ex.subtype}
-                                                  </span>
-                                                )}
-                                              </p>
-                                              <p className="text-muted-foreground">
-                                                {ex.reps && `${ex.reps} reps`}
-                                                {ex.loadKg &&
-                                                  ` · ${ex.loadKg} kg`}
-                                                {ex.percentage1rm &&
-                                                  ` · ${ex.percentage1rm}% 1RM`}
-                                                {ex.withOpponent &&
-                                                  " · Con oponente"}
-                                                {" · "}
-                                                {
-                                                  COGNITIVE_COMPLEXITY_LABELS[
-                                                    ex.cognitiveComplexity
-                                                  ]
-                                                }
-                                              </p>
-                                            </div>
-                                            <button
-                                              type="button"
-                                              onClick={() =>
-                                                handleDeleteExercise(
-                                                  set.id,
-                                                  ex.id,
-                                                )
-                                              }
-                                              className="text-muted-foreground/40 hover:text-destructive"
-                                              aria-label="Eliminar ejercicio"
-                                            >
-                                              <Trash2 className="h-3 w-3" />
-                                            </button>
-                                          </div>
+                                            ex={ex}
+                                            setId={set.id}
+                                            onToggleCompleted={
+                                              handleToggleCompleted
+                                            }
+                                            onDelete={handleDeleteExercise}
+                                            onFieldChange={
+                                              handleUpdateExerciseFields
+                                            }
+                                          />
                                         ))}
 
                                         {/* Agregar ejercicio */}
@@ -1172,7 +1593,7 @@ export function SessionBuilderClient({
                                             <input
                                               id={`free-ex-${set.id}`}
                                               type="text"
-                                              placeholder="o escribe nombre libre…"
+                                              placeholder="o escribe nombre libre..."
                                               className="h-8 flex-1 rounded border border-input bg-background px-2 text-xs"
                                               onKeyDown={(e) => {
                                                 if (e.key === "Enter") {

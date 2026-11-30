@@ -12,6 +12,9 @@ import type {
   EfcMicrocycle,
   EfcMesocycle,
   EfcMacrocycle,
+  EfcBlock,
+  EfcSet,
+  EfcExercise,
 } from "@/domain/efc-training";
 import { SessionBuilderClient } from "./session-builder-client";
 
@@ -75,6 +78,39 @@ export default async function SessionPage({
     : [];
 
   const exerciseLibrary = microcycle ? await efc.exerciseLibrary.findAll() : [];
+
+  // ── Pre-cargar jerarquía completa (bloques → sets → ejercicios) ───────────
+  // Esto evita que el usuario vea "todo en cero" al recargar la página.
+  // La carga lazy (loadSessionHierarchyAction) queda como fallback para
+  // sesiones creadas en la misma visita.
+  const initialBlocks: Record<string, EfcBlock[]> = {};
+  const initialSets: Record<string, EfcSet[]> = {};
+  const initialExercises: Record<string, EfcExercise[]> = {};
+  const initialLoadedSessions = new Set<string>();
+
+  if (existingSessions.length > 0) {
+    await Promise.all(
+      existingSessions.map(async (session) => {
+        const blocks = await efc.sessions.findBlocksBySession(session.id);
+        initialBlocks[session.id] = blocks;
+        initialLoadedSessions.add(session.id);
+
+        await Promise.all(
+          blocks.map(async (block) => {
+            const sets = await efc.sessions.findSetsByBlock(block.id);
+            initialSets[block.id] = sets;
+
+            await Promise.all(
+              sets.map(async (set) => {
+                const exercises = await efc.sessions.findExercisesBySet(set.id);
+                initialExercises[set.id] = exercises;
+              }),
+            );
+          }),
+        );
+      }),
+    );
+  }
 
   // ── Microciclos adyacentes para navegar ───────────────────────────────────
   const sortedSiblings = [...siblingMicrocycles].sort(
@@ -244,8 +280,16 @@ export default async function SessionPage({
           exerciseLibrary={exerciseLibrary}
           tenantId={membership.tenantId}
           macrocycleStartDate={macrocycleStartDate}
-          mesocycleWeekStart={mesocycle?.weekStart ?? microcycle.weekNumber}
-          mesocycleWeekEnd={mesocycle?.weekEnd ?? microcycle.weekNumber}
+          mesocycleWeekStart={microcycle.weekNumber}
+          mesocycleWeekEnd={microcycle.weekNumber}
+          mesocyclePeriod={mesocycle?.period ?? "E"}
+          plannedMinutesPerSession={
+            macrocycle ? Math.round(macrocycle.hoursPerSession * 60) : null
+          }
+          initialBlocks={initialBlocks}
+          initialSets={initialSets}
+          initialExercises={initialExercises}
+          initialLoadedSessions={[...initialLoadedSessions]}
         />
       )}
     </div>
